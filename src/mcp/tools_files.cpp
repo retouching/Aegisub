@@ -26,6 +26,7 @@
 #include "../ass_file.h"
 #include "../async_video_provider.h"
 #include "../audio_provider_factory.h"
+#include "../auto4_base.h"
 #include "../include/aegisub/context.h"
 #include "../project.h"
 #include "../subs_controller.h"
@@ -45,6 +46,7 @@
 #include <algorithm>
 #include <boost/algorithm/string/case_conv.hpp>
 #include <filesystem>
+#include <utility>
 
 namespace mcp {
 agi::fs::path GetPath(Request const& request, std::string_view argument) {
@@ -157,6 +159,24 @@ json::Object SaveSubtitles(Request& request) {
 	return JsonResult(result);
 }
 
+/// Runs the export filters of automation scripts without any dialog
+struct ExportFilterRun final : Automation4::Unattended {
+	std::string log, error;
+	Unattended *previous = std::exchange(current, this);
+	~ExportFilterRun() { current = previous; }
+
+	bool Answer(Automation4::ScriptDialog&) override {
+		error = "It opens a dialog.";
+		return false;
+	}
+	std::optional<std::vector<std::string>> Answer(Automation4::FileDialog const&) override {
+		error = "It opens a dialog.";
+		return {};
+	}
+	void Log(std::string const& text) override { if (log.size() < 20000) log += text; }
+	void Fail(std::string const& text) override { if (error.empty()) error = text; }
+};
+
 json::Object ExportSubtitles(Request& request) {
 	auto path = GetOutputPath(request);
 
@@ -172,7 +192,13 @@ json::Object ExportSubtitles(Request& request) {
 	// they aren't answered
 	std::error_code error;
 	auto before = std::filesystem::last_write_time(path, error);
-	exporter.Export(path, request.Get<std::string>("encoding").value_or("utf-8").c_str());
+	ExportFilterRun run;
+	try {
+		exporter.Export(path, request.Get<std::string>("encoding").value_or("utf-8").c_str());
+	}
+	catch (agi::UserCancelException const&) {
+		throw ToolError("Nothing was written, as an export filter failed. " + run.error + "\n" + run.log);
+	}
 	auto after = std::filesystem::last_write_time(path, error);
 	if (error || (after == before && !request.dialogs.empty()))
 		throw ToolError("Nothing was written. This format may need settings which only the user can choose, with File > Export Subtitles.");
@@ -180,6 +206,7 @@ json::Object ExportSubtitles(Request& request) {
 	json::Object result;
 	result["path"] = path.string();
 	result["bytes"] = static_cast<int64_t>(agi::fs::Size(path));
+	if (!run.log.empty()) result["log"] = run.log;
 	return JsonResult(result);
 }
 

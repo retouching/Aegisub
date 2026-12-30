@@ -997,6 +997,18 @@ aegisub.register_macro("Test/Files", "", function(subs)
     aegisub.log("%s|", table.concat(aegisub.dialog.open("Which ones?", "", "", "*.*", true, false), "+"))
     aegisub.log("%s", aegisub.dialog.save("Where to?", "", "a.txt", "*.*"))
 end)
+aegisub.register_filter("Shout", "", 1, function(subs)
+    aegisub.log("shouting")
+    for i = 1, #subs do
+        local line = subs[i]
+        if line.class == "dialogue" then
+            line.text = line.text:upper()
+            subs[i] = line
+        end
+    end
+end)
+aegisub.register_filter("Broken", "", 1, function() error("no luck") end)
+aegisub.register_filter("Curious", "", 1, function() aegisub.dialog.display({}) end)
 """
 
 
@@ -1099,6 +1111,16 @@ def test_commands(env):
     assert "no file named" in call("run_macro", name="Test/Files", dialogs=[{"paths": [text + "x"]}])["error"]
     assert "single file" in call("run_macro", name="Test/Files", dialogs=[{"paths": [text, text]}])["error"]
     assert "no macro" in fails(call, "run_macro", name="gibberish")
+
+    # Export filters
+    exported = env.directory / "filtered.ass"
+    assert call("export_subtitles", path=str(exported), filters=["Shout"])["log"] == "shouting"
+    assert "PANNEAU" in exported.read_text(encoding="utf-8-sig") and "BONJOUR" in exported.read_text(encoding="utf-8-sig")
+    assert "Bonjour" in call("list_lines", ids=[first])["lines"][0]["text"]
+    before = exported.read_bytes()
+    assert "no luck" in fails(call, "export_subtitles", path=str(exported), filters=["Broken"], overwrite=True)
+    fails(call, "export_subtitles", path=str(exported), filters=["Curious"], overwrite=True)
+    assert exported.read_bytes() == before and not call("get_status").get("open_dialog")
 
     # A real one
     line = call("add_lines", lines=[{"start_ms": 0, "end_ms": 1000, "text": "{\\k50}a{\\k50}b"}])["ids"][0]
