@@ -418,6 +418,73 @@ std::vector<Tool> MakeTools() {
 			)" EXPECTED_REVISION R"(
 		})"));
 
+	tools.push_back(AppTool(Reversible, "resample_resolution",
+		"Change the resolution of the script to that of the video, or to another one, and move and resize everything along so that "
+		"it looks the same. Also converts colors when the video has another color matrix.",
+		R"({
+			"width": {"type": "integer", "minimum": 1, "maximum": 999999, "description": "New width, that of the video by default"},
+			"height": {"type": "integer", "minimum": 1, "maximum": 999999, "description": "New height, that of the video by default"},
+			"source_width": {"type": "integer", "minimum": 1, "maximum": 999999, "description": "Width the lines are made for, that of the script by default"},
+			"source_height": {"type": "integer", "minimum": 1, "maximum": 999999, "description": "Height the lines are made for, that of the script by default"},
+			"aspect_ratio": {"type": "string", "enum": ["stretch", "add_borders", "remove_borders"], "description": "Needed when the aspect ratio changes: is the new picture stretched, or does it show more or less of the sides?"},
+			"margin_left": {"type": "integer", "description": "How much the new picture has more on this side, instead of aspect_ratio. Negative for less"},
+			"margin_right": {"type": "integer", "description": "The same on the right"},
+			"margin_top": {"type": "integer", "description": "The same at the top"},
+			"margin_bottom": {"type": "integer", "description": "The same at the bottom"},
+			"convert_colors": {"type": "boolean", "description": "Convert the colors to the matrix of the video if it isn't that of the script, on by default"},
+			"source_matrix": {"type": "string", "enum": ["TV.601", "PC.601", "TV.709", "PC.709", "TV.FCC", "PC.FCC", "TV.240M", "PC.240M"], "description": "Convert the colors from this matrix"},
+			"matrix": {"type": "string", "enum": ["TV.601", "PC.601", "TV.709", "PC.709", "TV.FCC", "PC.FCC", "TV.240M", "PC.240M"], "description": "Convert the colors to this matrix"},
+			)" EXPECTED_REVISION R"(
+		})"));
+
+	tools.push_back(AppTool(Reversible, "transform_framerate",
+		"Convert the times of the whole script, tags included, from a video at some frame rate to the same video at another one, such as "
+		"after a PAL speedup. Every line stays on the same frames.",
+		R"({
+			"from_fps": {"type": "string", "description": "Frame rate the script is for: a number, a fraction such as 24000/1001, or video for that of the open video"},
+			"to_fps": {"type": "string", "description": "Frame rate to convert to, in the same way"},
+			)" EXPECTED_REVISION R"(
+		})",
+		{"from_fps", "to_fps"}));
+
+	tools.push_back(AppTool(Reversible, "check_spelling",
+		"Find the words which aren't in the user's dictionary, with suggestions. Names often aren't in there either, so only correct what "
+		"is really wrong, with find_replace or update_lines.",
+		R"({
+			"language": {"type": "string", "description": "Dictionary to use, such as en_US or fr_FR, by default the one the user chose. An unknown one gives the list of those which exist"},
+			"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "description": "IDs of the lines to check, all of them by default"},
+			"styles": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "Only the lines with these styles"},
+			"comments": {"type": "boolean", "description": "Check comments too"},
+			"add_words": {"type": "array", "items": {"type": "string"}, "description": "Words to add to the user's dictionary first, if the user wants to"},
+			"remove_words": {"type": "array", "items": {"type": "string"}, "description": "Words to remove from the user's dictionary first"}
+		})"));
+
+	tools.push_back(AppTool(Reversible, "match_karaoke",
+		"Give the karaoke times of lines in romaji to the same lines in Japanese, by grouping the syllables with the characters they are "
+		"for. Works without groups most of the time: check those in the result. The text is replaced along with its tags, and lines which fail "
+		"stay as they are.",
+		R"({
+			"source_style": {"type": "string", "description": "Style of the lines in romaji, which have karaoke tags"},
+			"target_style": {"type": "string", "description": "Style of the lines in Japanese, in the same order"},
+			"pairs": {"type": "array", "minItems": 1, "description": "Lines to match, instead of styles", "items": {
+				"type": "object",
+				"properties": {
+					"source_id": {"type": "integer", "description": "ID of the line in romaji"},
+					"target_id": {"type": "integer", "description": "ID of the line in Japanese"},
+					"groups": {"type": "array", "description": "How to group the whole line, for when it can't be guessed", "items": {
+						"type": "object",
+						"properties": {
+							"syllables": {"type": "integer", "minimum": 0, "description": "How many of the next syllables"},
+							"characters": {"type": "integer", "minimum": 0, "description": "How many of the next characters they are for"}
+						},
+						"required": ["syllables", "characters"]
+					}}
+				},
+				"required": ["source_id", "target_id"]
+			}},
+			)" EXPECTED_REVISION R"(
+		})"));
+
 	tools.push_back(AppTool(Reversible, "set_style",
 		"Change a style, or create it if there is none with this name. What isn't given stays the same, or is that of "
 		"Aegisub's default style for a new one. All lines which use the style change with it. Colors can be &HAABBGGRR or #RRGGBB.",
@@ -780,6 +847,20 @@ std::vector<Tool> MakeTools() {
 			"active_id": {"type": "integer", "description": "ID of the line to make active first, among the selected ones"},
 			"value": {"type": "string", "description": "Only for video/aspect/custom: the aspect ratio, such as 2.35 or 16:9"},
 			)" EXPECTED_REVISION R"(
+		})",
+		{"name"}));
+
+	tools.push_back(AppTool(ReadOnly, "get_options",
+		"Get the user's preferences and their values.",
+		R"({
+			"search": {"type": "string", "description": "Only those whose name contains this, such as Grid, Timing or Video/Provider. There are more than 300 in all"}
+		})"));
+
+	tools.push_back(AppTool(Destructive, "set_option",
+		"Change one of the user's preferences, when the user asks for it. Some only take effect once Aegisub is started again.",
+		R"({
+			"name": {"type": "string", "description": "Name from get_options"},
+			"value": {"type": "string", "description": "New value as text: true, 12, #FF8000, or a JSON array for a list. Goes back to the default without it"}
 		})",
 		{"name"}));
 

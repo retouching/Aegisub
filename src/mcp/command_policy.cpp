@@ -33,7 +33,7 @@ CommandPolicy GetCommandPolicy(std::string_view command) {
 		{"app/about", {User, "it only shows a dialog"}},
 		{"app/exit", {User, "it would close Aegisub"}},
 		{"app/language", {User, "it needs Aegisub to start again"}},
-		{"app/options", {Replaced, "get_option and set_option"}},
+		{"app/options", {Replaced, "get_options and set_option"}},
 		{"app/updates", {User, "it connects to the Internet"}},
 		{"audio/open", {Replaced, "open_file"}},
 		{"audio/save/clip", {Replaced, "save_file"}},
@@ -96,6 +96,21 @@ CommandPolicy GetCommandPolicy(std::string_view command) {
 	if (command.starts_with("tool/styling_assistant/") || command.starts_with("tool/translation_assistant/"))
 		return {User, "it is for a window which the user types in"};
 	return {};
+}
+
+bool IsOptionProtected(std::string_view option) {
+	for (std::string_view prefix : {
+		"MCP/",
+		// Scripts can do anything
+		"Automation/", "Path/Automation/",
+		// Connects to the Internet
+		"App/Auto/Check For Updates", "Version/",
+		// Only Aegisub has a use for these
+		"App/First Start", "App/Hotkey Migrations"
+	}) {
+		if (option.starts_with(prefix)) return true;
+	}
+	return false;
 }
 
 }

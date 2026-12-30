@@ -1011,8 +1011,11 @@ def test_commands(env):
 
     commands = {command["name"]: command for command in call("list_commands")["commands"]}
     assert len(commands) > 200 and not any(name.startswith(("recent/", "automation/")) for name in commands), len(commands)
+    tools = {tool["name"] for tool in call.tools()}
     for name, command in commands.items():
         assert command["description"] or name.startswith("app/"), command
+        for tool in re.findall(r"[a-z]+(?:_[a-z]+)+", command.get("use_instead", "")):
+            assert tool in tools, command
     assert commands["video/frame/next"].keys() == {"name", "description"}, commands["video/frame/next"]
     assert commands["audio/view/spectrum"]["active"] in (True, False)
     assert commands["audio/close"]["available"] is False
@@ -1209,6 +1212,111 @@ def test_batch(env):
     call("close_file", type="video")
     call("close_file", type="keyframes")
     assert "no keyframes" in fails(call, "postprocess_timing", start_before_keyframe_ms=100)
+
+
+def test_conversions(env):
+    """Changing the resolution and the frame rate"""
+    video = write_video(env.directory / "video.y4m")
+    _, call = env.start(env.write("resolution.ass", SCRIPT), video)
+    wait_until(lambda: call("get_status")["video"])
+    original = call("list_lines")
+    sign = original["lines"][1]["id"]
+
+    result = call("resample_resolution", convert_colors=False)
+    assert (result["from"], result["to"]) == ("640x360", "320x180") and "colors_to" not in result, result
+    line = call("list_lines", ids=[sign])["lines"][0]
+    assert line["text"].startswith("{\\pos(160,90)}"), line
+    assert [style["size"] for style in call("list_styles")["styles"]] == [10, 15]
+    assert "already has this resolution" in fails(call, "resample_resolution", convert_colors=False)
+    call("undo")
+    assert call("list_lines") == original
+
+    assert "aspect_ratio" in fails(call, "resample_resolution", width=640, height=480)
+    for arguments, position in (({"aspect_ratio": "stretch"}, "320,240"), ({"aspect_ratio": "add_borders"}, "320,240"),
+                                ({"margin_bottom": 120}, "320,180")):
+        call("resample_resolution", width=640, height=480, convert_colors=False, **arguments)
+        assert call("list_lines", ids=[sign])["lines"][0]["text"].startswith("{\\pos(%s)}" % position), arguments
+        call("undo")
+    assert "leave nothing" in fails(call, "resample_resolution", width=640, height=480, margin_left=-1000)
+    assert "not both" in fails(call, "resample_resolution", width=640, height=480, margin_left=1, aspect_ratio="stretch")
+
+    result = call("resample_resolution", width=640, height=360, source_matrix="TV.601", matrix="TV.709")
+    assert (result["colors_from"], result["colors_to"]) == ("TV.601", "TV.709"), result
+    assert call("get_script_info")["info"]["YCbCr Matrix"] == "TV.709"
+    assert call("list_styles")["styles"][1]["primary_color"] not in ("&H0000FFFF", ""), call("list_styles")
+    call("undo")
+    assert "both" in fails(call, "resample_resolution", matrix="TV.709")
+
+    call("update_lines", changes=[{"ids": [sign], "text": "{\\t(0,1000,\\frz20)}x", "start_ms": 1000, "end_ms": 3000}])
+    call("transform_framerate", from_fps="video", to_fps="50")
+    line = call("list_lines", ids=[sign])["lines"][0]
+    assert (line["start_ms"], line["end_ms"], line["text"]) == (500, 1500, "{\\t(0,500,\\frz20)}x"), line
+    call("undo")
+    assert "from_fps must be" in fails(call, "transform_framerate", from_fps="x", to_fps="25")
+    assert call("list_lines", ids=[sign])["lines"][0]["start_ms"] == 1000
+
+
+def test_text(env):
+    """Spelling and karaoke"""
+    for language, words in (("fr_FR", ["bonjour", "va", "fin", "vérifier", "à", "ça"]), ("en_US", ["hello"])):
+        folder = env.directory / "user/dictionaries"
+        folder.mkdir(exist_ok=True)
+        (folder / f"{language}.aff").write_text("SET UTF-8\nTRY esianrtolcdugmphbyfvkwz\n")
+        (folder / f"{language}.dic").write_text(f"{len(words)}\n" + "\n".join(words) + "\n")
+    _, call = env.start(env.write("text.ass", SCRIPT))
+    first, sign, comment, last = (line["id"] for line in call("list_lines")["lines"])
+
+    call("update_lines", changes=[{"ids": [first, last], "text": "{\\i1}Bonjuor{\\i0} fin"}])
+    language = call("get_options", search="Spell Checker/Language")["options"]
+    result = call("check_spelling", language="fr_FR")
+    words = {word["word"]: word for word in result["words"]}
+    assert words["Bonjuor"]["ids"] == [first, last] and words["Bonjuor"]["count"] == 2 and words["Bonjuor"]["suggestions"][0].lower() == "bonjour", result
+    assert not {"fin", "i1", "à", "vérifier"} & words.keys(), result
+    assert "à" in {word["word"] for word in call("check_spelling", language="en_US", comments=True)["words"]}
+    assert call("check_spelling", language="fr_FR", ids=[last], add_words=["Bonjuor"])["unknown_words"] == 0
+    assert call("check_spelling", language="fr_FR", ids=[last], remove_words=["Bonjuor"])["unknown_words"] == 1
+    error = fails(call, "check_spelling", language="xx_XX")
+    assert "en_US" in error and "fr_FR" in error, error
+    # This doesn't change what the user chose
+    assert call("get_options", search="Spell Checker/Language")["options"] == language
+
+    lines = [("Romaji", "{\\k20}ka{\\k30}ra{\\k10}o{\\k40}ke"), ("Romaji", "{\\k20}so{\\k30}ra"), ("Romaji", "{\\k10}x{\\k20}y{\\k30}z"),
+             ("Kanji", "からおけ"), ("Kanji", "{\\an8}空"), ("Kanji", "一二三四五六")]
+    ids = call("add_lines", lines=[{"start_ms": 0, "end_ms": 1000, "style": style, "text": text} for style, text in lines])["ids"]
+    result = call("match_karaoke", source_style="Romaji", target_style="Kanji")
+    assert [line["target_id"] for line in result["changed"]] == ids[3:5] and result["not_changed"][0]["target_id"] == ids[5], result
+    assert result["changed"][0]["groups"][0] == {"syllables": ["ka"], "characters": "か"}, result
+    texts = [line["text"] for line in call("list_lines", ids=ids[3:])["lines"]]
+    assert texts == ["{\\k20}か{\\k30}ら{\\k10}お{\\k40}け", "{\\k50}空", "一二三四五六"], texts
+    groups = [{"syllables": 1, "characters": 2}, {"syllables": 0, "characters": 1}, {"syllables": 2, "characters": 3}]
+    call("match_karaoke", pairs=[{"source_id": ids[2], "target_id": ids[5], "groups": groups}])
+    assert call("list_lines", ids=[ids[5]])["lines"][0]["text"] == "{\\k10}一二{\\k0}三{\\k50}四五六"
+    for groups, error in (([{"syllables": 4, "characters": 1}], "more syllables"), ([{"syllables": 1, "characters": 7}], "more characters"),
+                          ([{"syllables": 3, "characters": 1}], "characters are left"), ([{"syllables": 1, "characters": 6}], "syllables are left")):
+        result = call("match_karaoke", pairs=[{"source_id": ids[2], "target_id": ids[5], "groups": groups}])
+        assert error in result["not_changed"][0]["error"] and not result["changed"], (groups, result)
+    assert "can't be paired" in fails(call, "match_karaoke", source_style="Romaji", target_style="Default")
+
+
+def test_options(env):
+    _, call = env.start()
+    result = call("get_options", search="timing post")
+    assert result["options"]["Tool/Timing Post Processor/Lead/IN"] == 100 and len(result["options"]) > 10, result
+    assert len(call("get_options")["options"]) > 300
+    result = call("set_option", name="Tool/Timing Post Processor/Lead/IN", value="120")
+    assert (result["previous_value"], result["value"]) == (100, 120), result
+    assert call("set_option", name="Tool/Timing Post Processor/Lead/IN")["value"] == 100
+    assert "an integer" in fails(call, "set_option", name="Tool/Timing Post Processor/Lead/IN", value="x")
+    color = "Colour/Subtitle Grid/Background/Comment"
+    assert call("set_option", name=color, value="#102030")["value"].startswith("#102030")
+    assert "a color" in fails(call, "set_option", name=color, value="blue-ish")
+    assert call("set_option", name="Tool/Paste Lines Over/Fields", value=json.dumps([True] * 11))["value"] == [True] * 11
+    assert "JSON array" in fails(call, "set_option", name="Tool/Paste Lines Over/Fields", value="[1]")
+    assert "true or false" in fails(call, "set_option", name="App/Auto/Save", value="1")
+    assert "no option" in fails(call, "set_option", name="Nope", value="1")
+    for name in ("MCP/Enabled", "Path/Automation/Autoload", "App/Auto/Check For Updates"):
+        assert "Only the user" in fails(call, "set_option", name=name, value="false")
+    assert call("get_options", search="MCP/")["only_the_user_can_change"] == ["MCP/Enabled"]
 
 
 def test_files(env):

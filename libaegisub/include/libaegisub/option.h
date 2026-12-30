@@ -64,6 +64,9 @@ public:
 	/// Get an option value object by name throw an internal exception if the option is not found.
 	OptionValue *Get(std::string_view name);
 
+	/// Get all options
+	std::vector<std::unique_ptr<OptionValue>> const& GetAll() const { return values; }
+
 	/// @brief Next configuration file to load.
 	/// @param[in] stream Stream to load from.
 	/// Load next config which will supersede any values from previous configs

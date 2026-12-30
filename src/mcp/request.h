@@ -128,8 +128,10 @@ void AddCommandTools(ToolMap& tools);
 void AddDrawTools(ToolMap& tools);
 void AddEditTools(ToolMap& tools);
 void AddFileTools(ToolMap& tools);
+void AddOptionTools(ToolMap& tools);
 void AddReadTools(ToolMap& tools);
 void AddStyleTools(ToolMap& tools);
+void AddTextTools(ToolMap& tools);
 void AddTrackTools(ToolMap& tools);
 void AddViewTools(ToolMap& tools);
 

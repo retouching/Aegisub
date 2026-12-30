@@ -22,22 +22,29 @@
 #include "request.h"
 
 #include "../async_video_provider.h"
-#include "../compat.h"
+#include "../export_framerate.h"
 #include "../include/aegisub/context.h"
 #include "../line_timing.h"
 #include "../project.h"
+#include "../resolution_resampler.h"
 #include "../search_replace_engine.h"
 #include "../selection_controller.h"
 #include "../subs_controller.h"
+#include "../video_provider_dummy.h"
 
 #include <libaegisub/format.h>
 #include <libaegisub/json.h>
 #include <libaegisub/vfr.h>
+#include <libaegisub/ycbcr.h>
 
 #include <algorithm>
 #include <boost/algorithm/string/replace.hpp>
+#include <cmath>
 #include <iterator>
 #include <set>
+#include <tuple>
+#include <variant>
+#include <wx/intl.h>
 
 namespace mcp {
 std::vector<AssDialogue *> TargetLines(Request const& request) {
@@ -305,6 +312,92 @@ json::Object PostprocessTiming(Request& request) {
 	result["changed_ids"] = std::move(changed);
 	return JsonResult(result);
 }
+
+json::Object ResampleResolution(Request& request) {
+	auto c = request.c;
+	auto provider = c->project->VideoProvider();
+	auto get = [&](const char *name) { return request.Get<int>(name); };
+
+	ResampleSettings settings;
+	c->ass->GetResolution(settings.source_x, settings.source_y);
+	if (auto width = get("source_width")) settings.source_x = *width;
+	if (auto height = get("source_height")) settings.source_y = *height;
+	if (provider)
+		std::tie(settings.dest_x, settings.dest_y) = provider->GetDisplayResolution();
+	else if (!get("width") || !get("height"))
+		throw ToolError("No video is open: give the new resolution with width and height.");
+	if (auto width = get("width")) settings.dest_x = *width;
+	if (auto height = get("height")) settings.dest_y = *height;
+
+	auto mode = request.Get<std::string>("aspect_ratio");
+	const char *margins[] = {"margin_left", "margin_right", "margin_top", "margin_bottom"};
+	bool manual = std::ranges::any_of(margins, [&](const char *name) { return get(name).has_value(); });
+	if (manual) {
+		if (mode) throw ToolError("Give either aspect_ratio or margins, not both.");
+		settings.ar_mode = ResampleARMode::Manual;
+		std::ranges::transform(margins, settings.margin, [&](const char *name) { return get(name).value_or(0); });
+		if (settings.source_x + settings.margin[0] + settings.margin[1] < 1 || settings.source_y + settings.margin[2] + settings.margin[3] < 1)
+			throw ToolError("These margins leave nothing of the picture.");
+	}
+	else {
+		auto source = static_cast<double>(settings.source_x) / settings.source_y;
+		auto dest = static_cast<double>(settings.dest_x) / settings.dest_y;
+		if (!mode && std::abs(source - dest) / dest > .01)
+			throw ToolError(agi::format("The aspect ratio would change, from %dx%d to %dx%d. Choose what to do with aspect_ratio: this depends on whether "
+				"the picture is stretched, or has more or less of its sides.", settings.source_x, settings.source_y, settings.dest_x, settings.dest_y));
+		settings.ar_mode = !mode || *mode == "stretch" ? ResampleARMode::Stretch : *mode == "add_borders" ? ResampleARMode::AddBorder : ResampleARMode::RemoveBorder;
+	}
+
+	using agi::ycbcr::Header;
+	using agi::ycbcr::header_colorspace;
+	auto from = request.Get<std::string>("source_matrix");
+	auto to = request.Get<std::string>("matrix");
+	if (from.has_value() != to.has_value()) throw ToolError("Give both source_matrix and matrix, or neither.");
+	if (from)
+		settings.matrix_conversion.emplace(std::get<header_colorspace>(Header(*from)), std::get<header_colorspace>(Header(*to)));
+	else if (provider && request.Get<bool>("convert_colors").value_or(true))
+		settings.matrix_conversion = GetMatrixConversion(*c->ass, provider->GetRealColorSpace());
+
+	if (settings.source_x == settings.dest_x && settings.source_y == settings.dest_y && !manual && !settings.matrix_conversion)
+		throw ToolError(agi::format("The script already has this resolution, %dx%d. Nothing was changed.", settings.dest_x, settings.dest_y));
+
+	ResampleWithoutCommit(c->ass.get(), settings);
+	Commit(c, _("resolution resampling"), AssFile::COMMIT_SCRIPTINFO | AssFile::COMMIT_STYLES | AssFile::COMMIT_DIAG_FULL);
+
+	json::Object result;
+	result["revision"] = c->subsController->GetRevision();
+	result["from"] = agi::format("%dx%d", settings.source_x, settings.source_y);
+	result["to"] = agi::format("%dx%d", settings.dest_x, settings.dest_y);
+	if (auto const& conversion = settings.matrix_conversion) {
+		result["colors_from"] = Header(conversion->first).to_existing_string();
+		result["colors_to"] = Header(conversion->second).to_existing_string();
+	}
+	return JsonResult(result);
+}
+
+json::Object TransformFramerate(Request& request) {
+	auto c = request.c;
+	auto parse = [&](const char *name) -> agi::vfr::Framerate {
+		auto value = *request.Get<std::string>(name);
+		if (value == "video") {
+			if (!c->project->Timecodes().IsLoaded()) throw ToolError("No video or timecodes file is open.");
+			return c->project->Timecodes();
+		}
+		auto fps = DummyVideoProvider::TryParseFramerate(value);
+		if (!fps) throw ToolError(agi::format("%s must be a number such as 25, a fraction such as 24000/1001, or video.", name));
+		return *fps;
+	};
+	auto from = parse("from_fps");
+	auto to = parse("to_fps");
+
+	AssTransformFramerateFilter().Convert(c->ass.get(), std::move(from), std::move(to));
+	Commit(c, _("Transform Framerate"), AssFile::COMMIT_DIAG_FULL);
+
+	json::Object result;
+	result["revision"] = c->subsController->GetRevision();
+	result["lines"] = static_cast<int>(std::ranges::distance(c->ass->Events));
+	return JsonResult(result);
+}
 }
 
 void AddBatchTools(ToolMap& tools) {
@@ -312,6 +405,8 @@ void AddBatchTools(ToolMap& tools) {
 	tools["find_replace"] = Immediate(FindReplace);
 	tools["shift_times"] = Immediate(ShiftTimes);
 	tools["postprocess_timing"] = Immediate(PostprocessTiming);
+	tools["resample_resolution"] = Immediate(ResampleResolution);
+	tools["transform_framerate"] = Immediate(TransformFramerate);
 }
 
 }

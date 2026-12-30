@@ -41,4 +41,8 @@ struct CommandPolicy {
 
 CommandPolicy GetCommandPolicy(std::string_view command);
 
+/// Is an option one which could give a client more rights than the user gave
+/// it, such as loading scripts?
+bool IsOptionProtected(std::string_view option);
+
 }

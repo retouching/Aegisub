@@ -55,8 +55,10 @@ ToolMap const& Functions() {
 		AddDrawTools(tools);
 		AddEditTools(tools);
 		AddFileTools(tools);
+		AddOptionTools(tools);
 		AddReadTools(tools);
 		AddStyleTools(tools);
+		AddTextTools(tools);
 		AddTrackTools(tools);
 		AddViewTools(tools);
 		for (auto const& tool : agi::mcp::Tools()) {
