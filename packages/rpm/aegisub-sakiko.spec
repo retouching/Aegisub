@@ -27,6 +27,7 @@ install -Dm644 %{_sourcedir}/LICENCE %{buildroot}%{_licensedir}/%{name}/LICENCE
 %files -f aegisub.lang
 %license %{_licensedir}/%{name}/
 %{_bindir}/aegisub
+%{_bindir}/aegisub-mcp
 %{_datadir}/aegisub/
 %{_datadir}/applications/org.aegisub.Aegisub.desktop
 %{_datadir}/metainfo/org.aegisub.Aegisub.metainfo.xml
