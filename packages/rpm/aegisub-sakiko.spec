@@ -1,5 +1,4 @@
-# Packages an already compiled build directory configured with --prefix=/usr:
-#   rpmbuild -bb --define "builddir_meson $PWD/build" packages/rpm/aegisub-sakiko.spec
+# Packages an already compiled build directory: see build.sh
 %{!?builddir_meson: %{error:builddir_meson must be the path of the Meson build directory}}
 %global debug_package %{nil}
 

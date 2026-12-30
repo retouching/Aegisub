@@ -1,17 +1,22 @@
 conf_pkg = configuration_data()
 
+package_name = 'Aegisub.Sakiko.Edition.v@0@.@1@.@2@'.format(
+    meson.project_version(),
+    host_machine.system() == 'windows' ? 'Win' : 'Linux',
+    host_machine.cpu_family() == 'aarch64' ? 'arm64' : host_machine.cpu_family())
+
 if host_machine.system() == 'windows'
     package_arch = host_machine.cpu_family() == 'aarch64' ? 'arm64' : 'x64'
     installer_setup = [powershell_exe,
                        '-ExecutionPolicy', 'Bypass',
                        '-File', meson.project_source_root() / 'tools/win-installer-setup.ps1']
     run_target('win-installer',
-               command: [installer_setup, meson.project_build_root(), meson.project_source_root(), package_arch])
+               command: [installer_setup, meson.project_build_root(), meson.project_source_root(), package_arch, package_name])
 
     portable_setup = [powershell_exe,
                       '-ExecutionPolicy', 'Bypass',
                       '-File', meson.project_source_root() / 'packages/win_installer/portable/create-portable.ps1']
-    run_target('win-portable', command: [portable_setup, meson.project_build_root(), meson.project_source_root(), package_arch])
+    run_target('win-portable', command: [portable_setup, meson.project_build_root(), meson.project_source_root(), package_arch, package_name])
 elif host_machine.system() == 'darwin'
     bundle_app_sh = find_program(meson.project_source_root() / 'tools/osx-bundle.sh')
     run_target('osx-bundle',
@@ -67,4 +72,11 @@ else
                      rename: aegisub_rdns_name + '.' + ext,
                      install_dir: datadir / 'icons' / 'hicolor' / dir / 'apps')
     endforeach
+
+    if host_machine.system() == 'linux'
+        foreach format: ['rpm', 'deb']
+            run_target('linux-' + format,
+                       command: [files(format / 'build.sh'), meson.project_build_root(), meson.project_source_root(), package_name])
+        endforeach
+    endif
 endif

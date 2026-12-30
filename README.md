@@ -125,6 +125,12 @@ meson compile -C build
 meson install -C build --skip-subprojects luajit
 ```
 
+#### Build an RPM or Debian package
+
+Configure with `--prefix=/usr` and build, then run `meson compile -C build linux-rpm` (which needs `rpm-build`) or
+`meson compile -C build linux-deb` (which needs `dpkg-dev`). The package is written to the build directory. It needs the
+versions of the libraries it was built with, so build it on the distribution it is for.
+
 #### Packaging
 If you are packaging Aegisub for a Linux distribution, here are a few things you may need to know:
 - Aegisub depends on LuaJIT and *requires* LuaJIT to be build with Lua 5.2 compatibility enabled.

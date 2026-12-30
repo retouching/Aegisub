@@ -1,6 +1,7 @@
 #define CURRENT_YEAR GetDateTimeString('yyyy', '', '');
 #define BUILD_ROOT GetEnv('BUILD_ROOT')
 #define SOURCE_ROOT GetEnv('SOURCE_ROOT')
+#define PACKAGE_NAME GetEnv('PACKAGE_NAME')
 #define INSTALLER_DIR SOURCE_ROOT + "\packages\win_installer"
 #define DEPS_DIR BUILD_ROOT + "\installer-deps"
 
@@ -34,7 +35,7 @@ UninstallDisplayIcon={app}\aegisub.exe
 WizardImageFile={#INSTALLER_DIR}\welcome-large.bmp
 WizardSmallImageFile={#INSTALLER_DIR}\aegisub-large.bmp
 
-OutputBaseFilename=Aegisub-Sakiko-Edition-{#BUILD_GIT_VERSION_STRING}-{#ARCH}
+OutputBaseFilename={#PACKAGE_NAME}
 VersionInfoDescription=Aegisub Sakiko Edition {#BUILD_GIT_VERSION_STRING}
 
 [Languages]
