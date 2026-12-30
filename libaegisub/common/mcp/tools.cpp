@@ -668,7 +668,7 @@ std::vector<Tool> MakeTools() {
 
 	tools.push_back(AppTool(ReadOnly, "get_track",
 		"Get where something tracked is in each frame. Waits until it is done. x and y are those of its center, scale is 1 "
-		"and rotation 0 in the frame it was given in. A confidence below 0.75 or a guessed position needs a look with view_track.",
+		"and rotation 0 in the frame it was given in. A confidence below 0.75, a visible part below 0.55 or a guessed position needs a look with view_track.",
 		R"({
 			"id": {"type": "integer", "description": "ID of the track"},
 			"from_frame": {"type": "integer", "description": "First frame to get"},

@@ -34,7 +34,7 @@ Once something is followed, the button **Tracking** next to the video shows its 
 | Color | Meaning |
 |---|---|
 | Green | Reliable |
-| Yellow | Less so. Look at it |
+| Yellow | Less so, or mostly hidden. Look at it |
 | Red | Hidden, so its place is guessed |
 | Gray | Lost, or not there yet |
 

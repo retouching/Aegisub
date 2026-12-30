@@ -84,6 +84,8 @@ private:
 	Transform last;
 	Point speed;
 	int hidden = 0;
+	/// Why it wasn't found when it began to be hidden
+	Reason hidden_reason = Reason::None;
 	bool scene_changed = false;
 	Thumbnail thumbnail;
 
@@ -171,8 +173,9 @@ struct Track {
 		/// See RegionTracker::Match
 		double confidence = 1, visible = 1, error = 0;
 
-		/// Is it worth a look, as it may be wrong?
-		bool IsWeak() const { return source == Source::Guessed || (source == Source::Measured && confidence < .75); }
+		/// Is it worth a look, as it may be wrong? The edge of what hides most
+		/// of it can be mistaken for one of its own.
+		bool IsWeak() const { return source == Source::Guessed || (source == Source::Measured && (confidence < .75 || visible < .55)); }
 	};
 
 	/// What was found from a frame on, in one direction

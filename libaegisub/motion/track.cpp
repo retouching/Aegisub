@@ -142,8 +142,8 @@ Follower::Step Follower::Next(Picture const& picture, std::optional<Transform> c
 	}
 
 	if (!found) {
-		++hidden;
-		step.reason = scene_changed ? Reason::SceneChange : inside < .6 ? Reason::OutOfPicture : Reason::NotFound;
+		if (hidden++ == 0) hidden_reason = scene_changed ? Reason::SceneChange : inside < .6 ? Reason::OutOfPicture : Reason::NotFound;
+		step.reason = hidden_reason;
 		step.status = hidden > options.max_hidden ? Status::Lost : Status::Hidden;
 		return step;
 	}
