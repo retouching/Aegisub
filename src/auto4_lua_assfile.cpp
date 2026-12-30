@@ -425,6 +425,9 @@ namespace Automation4 {
 		auto group = e->Group();
 		if (group == AssEntryGroup::INFO)
 			InitScriptInfoIfNeeded();
+		// It is still the same line for what refers to it by its ID
+		else if (group == AssEntryGroup::DIALOGUE && lines[idx]->Group() == group)
+			static_cast<AssDialogue *>(e.get())->Id = static_cast<AssDialogue *>(lines[idx])->Id;
 		lines[idx] = e.get();
 		if (group == AssEntryGroup::INFO)
 			lines_to_delete.emplace_back(std::move(e));
