@@ -68,6 +68,14 @@ if ($exactGitTag -match $semVerMatch) {
   $gitVersionString = $joinedVersion + @("-$($Matches[4])",'')[!$Matches[4]]
   $version['INSTALLER_VERSION'] = $joinedVersion
 } else {
+  # Start from the version in meson.build, for clones and mirrors without the release tags
+  if ((Get-Content -Raw (Join-Path $repositoryRootPath 'meson.build')) -notmatch "(?m)^\s*version:\s*'(\d+)\.(\d+)\.(\d+)'") {
+    throw 'Could not read the project version from meson.build'
+  }
+  $version['TAGGED_RELEASE'] = $false
+  $version['RESOURCE_BASE_VERSION'] = $Matches[1..3]
+  $version['INSTALLER_VERSION'] = $Matches[1..3] -join '.'
+
   foreach ($rev in (git -C $repositoryRootPath rev-list --tags 2>$null)) {
     $tag = git -C $repositoryRootPath describe --exact-match --tags $rev 2>$null
     if ($tag -match $semVerMatch) {#
