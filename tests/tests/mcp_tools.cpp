@@ -19,6 +19,7 @@
 #include <libaegisub/json.h>
 #include <libaegisub/mcp/tools.h>
 
+#include <map>
 #include <set>
 
 using namespace agi::mcp;
@@ -62,6 +63,17 @@ TEST(lagi_mcp_tools, list_has_all_tools) {
 	json::Object& first = tools[0];
 	EXPECT_EQ(Tools()[0].name, static_cast<json::String&>(first["name"]));
 	EXPECT_EQ(to_line(Tools()[0].schema), to_line(first["inputSchema"]));
+}
+
+TEST(lagi_mcp_tools, annotations_tell_what_tools_do) {
+	auto result = ListTools();
+	std::map<std::string, std::string> annotations;
+	for (json::Object const& tool : static_cast<json::Array const&>(result["tools"]))
+		annotations[*agi::json_util::find_string(tool, "name")] = to_line(*agi::json_util::find(tool, "annotations"));
+
+	EXPECT_EQ(R"({"openWorldHint":false,"readOnlyHint":true})", annotations["list_lines"]);
+	EXPECT_EQ(R"({"destructiveHint":false,"openWorldHint":false,"readOnlyHint":false})", annotations["update_lines"]);
+	EXPECT_EQ(R"({"destructiveHint":true,"openWorldHint":false,"readOnlyHint":false})", annotations["save_subtitles"]);
 }
 
 TEST(lagi_mcp_tools, valid_arguments) {

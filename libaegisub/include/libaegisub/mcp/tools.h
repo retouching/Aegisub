@@ -38,6 +38,9 @@ struct Tool {
 	json::Object schema;
 	/// The tool changes nothing, neither in the script nor on disk
 	bool read_only;
+	/// The tool may lose something which can't be undone in Aegisub. Clients
+	/// usually ask the user before calling these.
+	bool destructive;
 	/// The tool is implemented by the bridge rather than by Aegisub
 	bool bridge;
 };

@@ -34,6 +34,7 @@
 #include <vector>
 
 class AssDialogue;
+class wxString;
 namespace agi { class Image; struct Context; }
 
 namespace mcp {
@@ -78,6 +79,7 @@ public:
 	/// Get the lines with the given IDs, in the same order
 	/// @throws ToolError if there is no such line
 	std::vector<AssDialogue *> FindLines(std::vector<int> const& ids) const;
+	AssDialogue *FindLine(int id) const { return FindLines({id}).front(); }
 };
 
 /// Implementation of a tool. It must end the request, right away or later.
@@ -90,11 +92,20 @@ ToolFunction Immediate(json::Object (*function)(Request&));
 /// Build a result from JSON data
 json::Object JsonResult(json::Object const& data);
 
+/// Commit a change made by a tool, marked as such in the undo history
+void Commit(agi::Context *c, wxString const& description, int type);
+
+/// Turn text from a client into what a field of an ASS entry can hold
+std::string FieldValue(std::string value);
+
 /// Add an image to a result. Can be called from any thread.
 void AddImage(json::Object& result, agi::Image const& image);
 
 void AddAudioTools(ToolMap& tools);
+void AddEditTools(ToolMap& tools);
+void AddFileTools(ToolMap& tools);
 void AddReadTools(ToolMap& tools);
+void AddStyleTools(ToolMap& tools);
 void AddViewTools(ToolMap& tools);
 
 }

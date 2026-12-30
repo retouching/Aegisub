@@ -22,6 +22,7 @@
 
 #include "../ass_dialogue.h"
 #include "../ass_file.h"
+#include "../format.h"
 #include "../include/aegisub/context.h"
 
 #include <libaegisub/dispatch.h>
@@ -29,6 +30,8 @@
 #include <libaegisub/image.h>
 #include <libaegisub/json.h>
 
+#include <algorithm>
+#include <boost/algorithm/string/trim.hpp>
 #include <unordered_map>
 #include <wx/image.h>
 #include <wx/mstream.h>
@@ -112,6 +115,18 @@ void AddImage(json::Object& result, agi::Image const& image) {
 	block["mimeType"] = "image/jpeg";
 	block["data"] = agi::Base64(data);
 	static_cast<json::Array&>(result["content"]).push_back(std::move(block));
+}
+
+void Commit(agi::Context *c, wxString const& description, int type) {
+	c->ass->Commit(fmt_tl("%s (AI)", description), type);
+}
+
+std::string FieldValue(std::string value) {
+	// These would end the field or the line in the file
+	std::ranges::replace(value, ',', ';');
+	std::ranges::replace_if(value, [](char c) { return c == '\n' || c == '\r'; }, ' ');
+	boost::trim(value);
+	return value;
 }
 
 json::Object JsonResult(json::Object const& data) {

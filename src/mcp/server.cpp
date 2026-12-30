@@ -32,6 +32,7 @@
 #include "../version.h"
 
 #include <libaegisub/dispatch.h>
+#include <libaegisub/format.h>
 #include <libaegisub/log.h>
 #include <libaegisub/mcp/local_socket.h>
 #include <libaegisub/mcp/tools.h>
@@ -48,7 +49,10 @@ ToolMap const& Functions() {
 	static const auto functions = [] {
 		ToolMap tools;
 		AddAudioTools(tools);
+		AddEditTools(tools);
+		AddFileTools(tools);
 		AddReadTools(tools);
+		AddStyleTools(tools);
 		AddViewTools(tools);
 		for (auto const& tool : agi::mcp::Tools()) {
 			if (!tool.bridge && !tools.contains(tool.name))
@@ -94,7 +98,7 @@ struct Server::Impl final : std::enable_shared_from_this<Impl> {
 	Impl(agi::Context *c) : c(c) {
 		timeout.Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
 			if (auto request = current.lock())
-				request->Fail("Aegisub took too long to answer. It may be busy decoding the video: try again later.");
+				request->Fail("This takes long, and Aegisub is still working on it. Call get_status later to see whether it is done: until then, it may tell about an open progress dialog.");
 		});
 	}
 
@@ -159,6 +163,10 @@ struct Server::Impl final : std::enable_shared_from_this<Impl> {
 		if (auto dialog = guard->OpenDialog(); dialog && !tool.read_only)
 			return call.finish(agi::mcp::TextResult("Aegisub is busy: the dialog \"" + *dialog +
 				"\" is open. Nothing was changed. Ask the user to close it, or try again later if it is a progress dialog.", true));
+
+		if (auto expected = agi::mcp::GetArgument<int>(call.arguments, "expected_revision"); expected && *expected != c->subsController->GetRevision())
+			return call.finish(agi::mcp::TextResult(agi::format("The script has changed: its revision is now %d instead of %d. "
+				"Nothing was done. Get the lines or styles again before changing them.", c->subsController->GetRevision(), *expected), true));
 
 		running = true;
 		timeout.StartOnce(std::chrono::milliseconds(TimeLimit).count());

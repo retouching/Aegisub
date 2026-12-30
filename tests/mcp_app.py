@@ -348,6 +348,192 @@ def test_audio(env):
     assert "No video nor audio" not in call.text("stop")
 
 
+def test_edit(env):
+    _, call = env.start(env.write("edit.ass", SCRIPT))
+
+    def texts():
+        return [line["text"] for line in call("list_lines")["lines"]]
+
+    original = call("list_lines")
+    first, sign, comment, last = (line["id"] for line in original["lines"])
+
+    # One undo step for each call, which brings back the same lines
+    result = call("add_lines", after=first, lines=[
+        {"start_ms": 1000, "end_ms": 2004, "text": "un\ndeux", "style": "Sign", "layer": 3, "actor": "A,B"},
+        {"start_ms": 1500, "end_ms": 1600, "text": "trois", "style": "Nope", "comment": True},
+    ])
+    assert result["missing_styles"] == ["Nope"] and result["revision"] != original["revision"], result
+    lines = call("list_lines", ids=result["ids"])["lines"]
+    assert lines[0] == {
+        "id": result["ids"][0], "number": 2, "start_ms": 1000, "end_ms": 2000, "text": "un\\Ndeux", "style": "Sign",
+        "layer": 3, "actor": "A;B",
+    }, lines
+    assert lines[1]["number"] == 3 and lines[1]["comment"], lines
+    assert call("get_status")["script"]["undo"] == "add lines (AI)"
+    assert call("undo")["changes"] == ["add lines (AI)"]
+    assert call("list_lines") == original
+    assert len(texts()) == 4 and call("redo")["changes"] == ["add lines (AI)"] and len(texts()) == 6
+    assert "no change left" in fails(call, "redo")
+    call("undo")
+
+    # Nothing changes when there is any problem
+    assert "ends before it starts" in fails(call, "add_lines", lines=[
+        {"start_ms": 0, "end_ms": 10, "text": ""}, {"start_ms": 20, "end_ms": 10, "text": ""}])
+    assert "lines[0] needs end_ms" in fails(call, "add_lines", lines=[{"start_ms": 0, "text": ""}])
+    assert "before it starts" in fails(call, "update_lines", changes=[
+        {"ids": [first], "text": "x"}, {"ids": [last], "start_ms": 9000}])
+    assert "no line with ID 99" in fails(call, "update_lines", changes=[{"ids": [first, 99], "text": "x"}])
+    assert "revision is now" in fails(call, "delete_lines", ids=[first], expected_revision=original["revision"] - 1)
+    assert "not both" in fails(call, "move_lines", ids=[first], before=last, after=last)
+    assert call("list_lines") == original
+
+    call("update_lines", expected_revision=original["revision"], changes=[
+        {"ids": [first, last], "style": "Sign", "margin_left": 7},
+        {"ids": [last], "text": "FIN", "end_ms": 9990},
+    ])
+    lines = call("list_lines")["lines"]
+    assert [line["style"] for line in lines] == ["Sign", "Sign", "Default", "Sign"], lines
+    assert lines[3]["text"] == "FIN" and lines[3]["end_ms"] == 9990 and lines[3]["margin_left"] == 7, lines
+    assert "already are" in fails(call, "update_lines", changes=[{"ids": [last], "text": "FIN"}])
+    call("undo")
+
+    copies = call("duplicate_lines", ids=[last, first, first])["ids"]
+    assert [line["id"] for line in call("list_lines")["lines"]] == [first, sign, comment, last, *copies]
+    call("move_lines", ids=[last, sign], after=first)
+    assert [line["id"] for line in call("list_lines")["lines"]] == [first, last, sign, comment, *copies]
+    call("move_lines", ids=[first, last], before=first)
+    call("sort_lines", by="start")
+    assert [line["start_ms"] for line in call("list_lines")["lines"]] == [1000, 1000, 2000, 3000, 5000, 5000]
+    assert call("undo", count=4)["changes"] == ["sort (AI)", "move lines (AI)", "move lines (AI)", "duplicate lines (AI)"]
+    assert call("list_lines") == original
+
+    parts = call("split_line", id=sign, times_ms=[2500, 3000], texts=["a", "b", "c"])["ids"]
+    lines = call("list_lines", ids=parts)["lines"]
+    assert parts[0] == sign and [(line["start_ms"], line["end_ms"], line["text"], line["layer"]) for line in lines] == [
+        (2000, 2500, "a", 1), (2500, 3000, "b", 1), (3000, 4000, "c", 1)], lines
+    assert "in order" in fails(call, "split_line", id=first, times_ms=[1500, 1500])
+    assert "in order" in fails(call, "split_line", id=first, times_ms=[2000])
+    call("join_lines", ids=parts, mode="karaoke")
+    line = call("list_lines", ids=[sign])["lines"][0]
+    assert line["text"] == "{\\k50}a{\\k50}b{\\k100}c" and line["end_ms"] == 4000 and len(texts()) == 4, line
+    call("undo", count=2)
+
+    # The active line has to change when it is deleted
+    call.text("set_selection", ids=[first, sign], active=sign)
+    call("delete_lines", ids=[sign, sign])
+    assert call("get_status")["script"]["active_line"] == comment
+    assert [line["id"] for line in call("list_lines", selected=True)["lines"]] == [first]
+    call.text("set_selection", ids=[last])
+    call("delete_lines", ids=[last])
+    assert call("get_status")["script"]["active_line"] == comment
+    call("delete_lines", ids=[first, comment])
+    lines = call("list_lines", selected=True)["lines"]
+    assert len(lines) == 1 and lines[0]["text"] == "" and texts() == [""], lines
+    call("undo", count=3)
+    assert call("list_lines") == original
+
+
+def test_edit_frames(env):
+    _, call = env.start(env.write("frames.ass", SCRIPT))
+    assert "open video" in fails(call, "add_lines", lines=[{"first_frame": 1, "last_frame": 2, "text": ""}])
+    env.write("ntsc.txt", "# timecode format v1\nassume 23.976024\n")
+    call("open_file", path=str(env.directory / "ntsc.txt"), type="timecodes")
+    for first, last in (0, 0), (1, 1), (100, 163), (30000, 30001):
+        ids = call("add_lines", lines=[{"first_frame": first, "last_frame": last, "text": ""}])["ids"]
+        line = call("list_lines", ids=ids, frames=True)["lines"][0]
+        assert (line["first_frame"], line["last_frame"]) == (first, last), line
+
+
+def test_styles(env):
+    _, call = env.start(env.write("styles.ass", SCRIPT))
+    sign = call("list_lines")["lines"][1]["id"]
+    call("update_lines", changes=[{"ids": [sign], "text": "{\\rSign\\pos( 1,2)}a{\\rDefault}b"}])
+
+    result = call("set_style", name="Sign", new_name="Panneau", primary_color="#102030", outline=1.5, bold=False)
+    style = result["style"]
+    assert not result["created"] and style["name"] == "Panneau" and style["font"] == "Arial" and style["size"] == 30, result
+    assert style["primary_color"] == "&H00302010" and style["outline"] == 1.5 and not style["bold"], result
+    line = call("list_lines", ids=[sign])["lines"][0]
+    assert line["style"] == "Panneau" and line["text"].startswith("{\\rPanneau") and "\\rDefault" in line["text"], line
+
+    result = call("set_style", name="Titre", copy_from="Panneau", size=60)
+    assert result["created"] and result["style"]["size"] == 60 and result["style"]["primary_color"] == "&H00302010", result
+    assert "already a style" in fails(call, "set_style", name="Titre", new_name="default")
+    assert "no style named" in fails(call, "set_style", name="Rien", new_name="Autre")
+    assert "isn't a color" in fails(call, "set_style", name="Titre", primary_color="rouge")
+    assert "one of [1,3,4]" in fails(call, "set_style", name="Titre", border_style=2)
+
+    error = fails(call, "delete_styles", names=["Titre", "Panneau"])
+    assert "Lines use the style" in error, error
+    call("delete_styles", names=["Panneau"], replace_with="Titre")
+    line = call("list_lines", ids=[sign])["lines"][0]
+    assert line["style"] == "Titre" and line["text"].startswith("{\\rTitre"), line
+    assert [style["name"] for style in call("list_styles")["styles"]] == ["Default", "Titre"]
+    call("undo")
+    assert len(call("list_styles")["styles"]) == 3
+
+    info = call("set_script_info", entries=[{"name": "Title"}, {"name": "PlayResX", "value": "1280"}])["info"]
+    assert "Title" not in info and info["PlayResX"] == "1280", info
+    assert call("get_status")["script"]["resolution"]["width"] == 1280
+    assert "can't be the name" in fails(call, "set_script_info", entries=[{"name": "a:b", "value": "c"}])
+    assert "several lines" in fails(call, "set_script_info", entries=[{"name": "Title", "value": "a\n[Events]"}])
+
+
+def test_files(env):
+    path = env.write("files.ass", SCRIPT)
+    other = env.write("other.ass", SCRIPT.replace("PANNEAU", "AUTRE"))
+    _, call = env.start(path)
+
+    assert "never been saved" not in call.text("save_subtitles")
+    call("update_lines", changes=[{"ids": [call("list_lines")["lines"][0]["id"]], "text": "Changé"}])
+    assert "unsaved changes" in fails(call, "open_file", path=str(other))
+    assert "unsaved changes" in fails(call, "close_file", type="subtitles")
+    assert call("get_status")["script"]["path"] == str(path)
+    call("save_subtitles")
+    assert "Changé" in path.read_text(encoding="utf-8-sig") and not call("get_status")["script"]["unsaved_changes"]
+
+    # Files are only replaced on demand
+    before = other.read_bytes()
+    assert "already exists" in fails(call, "save_subtitles", path=str(other))
+    assert "already exists" in fails(call, "export_subtitles", path=str(other))
+    assert other.read_bytes() == before
+    copy = env.directory / "é copie.ass"
+    assert call("save_subtitles", path=str(copy))["path"] == str(copy) and copy.exists()
+    assert call("get_status")["script"]["path"] == str(copy)
+    assert "only be saved as .ass" in fails(call, "save_subtitles", path=str(env.directory / "x.srt"))
+    assert "must be absolute" in fails(call, "save_subtitles", path="x.ass")
+    assert fails(call, "save_subtitles", path=str(env.directory / "nowhere" / "x.ass"))
+    assert call("get_status")["script"]["path"] == str(copy)
+
+    srt = env.directory / "out.srt"
+    call("export_subtitles", path=str(srt))
+    assert "Changé" in srt.read_text(encoding="utf-8-sig") and call("get_status")["script"]["path"] == str(copy)
+    call("export_subtitles", path=str(srt), overwrite=True, filters=["Fix Styles"])
+    assert "Fix Styles" in fails(call, "export_subtitles", path=str(srt), overwrite=True, filters=["Nope"])
+    assert "Nothing was written" in fails(call, "export_subtitles", path=str(env.directory / "out.sub"))
+
+    status = call("open_file", path=str(other))
+    assert status["script"]["path"] == str(other) and call("list_lines", text="AUTRE")["matches"] == 1, status
+    call("add_lines", lines=[{"start_ms": 0, "end_ms": 1, "text": "perdu"}])
+    assert call("open_file", path=str(srt), discard_changes=True)["script"]["path"] == str(srt)
+    assert "no such file" in fails(call, "open_file", path=str(env.directory / "missing.ass"))
+    assert "Error loading file" in fails(call, "open_file", path=str(env.write("bad.mkv", "not a video")))
+    assert "run code" in fails(call, "open_file", path=str(env.write("script.avs", "Version()")))
+    assert "use the type argument" in fails(call, "open_file", path=str(env.write("what.bin", "")))
+    assert call("get_status")["video"] is None
+
+    video = write_video(env.directory / "opened.y4m")
+    assert call("open_file", path=str(video), type="video")["video"]["frames"] == 60
+    env.write("keys.txt", "# keyframe format v1\nfps 0\n0\n20\n40\n")
+    assert call("open_file", path=str(env.directory / "keys.txt"), type="keyframes")["video"]["keyframes"] == 3
+    assert call("open_file", path=str(write_audio(env.directory / "opened.wav")))["audio"]["duration_ms"] == 6000
+    assert call("close_file", type="audio")["audio"] is None and call("close_file", type="video")["video"] is None
+    # The video's properties were added to the script
+    status = call("close_file", type="subtitles", discard_changes=True)
+    assert "path" not in status["script"] and status["script"]["lines"] == 1, status
+    assert "never been saved" in fails(call, "save_subtitles")
+
+
 def test_all_tools_exist(env):
     _, call = env.start()
     for tool in call.request("tools/list", {})["tools"]:
@@ -428,10 +614,9 @@ def main():
                     print(f"ok      {name} ({time.time() - start:.1f} s)", flush=True)
                 except Exception as error:
                     failed = True
-                    line = error.__traceback__
-                    while line.tb_next and line.tb_next.tb_frame.f_code.co_filename == __file__:
-                        line = line.tb_next
-                    print(f"FAILED  {name}, line {line.tb_lineno}: {type(error).__name__}: {str(error)[:2000]}", flush=True)
+                    # The first frame is this function, and the second one the test
+                    where = error.__traceback__.tb_next or error.__traceback__
+                    print(f"FAILED  {name}, line {where.tb_lineno}: {type(error).__name__}: {str(error)[:2000]}", flush=True)
                 finally:
                     env.stop()
         finally:

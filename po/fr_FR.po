@@ -7412,6 +7412,19 @@ msgstr "Audio et vidéo"
 msgid "Audio timing"
 msgstr "Synchronisation audio"
 
+#: src/mcp/request.cpp
+#, c-format
+msgid "%s (AI)"
+msgstr "%s (IA)"
+
+#: src/mcp/tools_edit.cpp
+msgid "add lines"
+msgstr "ajouter des lignes"
+
+#: src/mcp/tools_edit.cpp
+msgid "edit lines"
+msgstr "modifier des lignes"
+
 #: src/mcp/server.cpp
 msgid "MCP: connected"
 msgstr "MCP : connecté"

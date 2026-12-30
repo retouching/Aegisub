@@ -106,3 +106,11 @@ TEST(lagi_color, ssa) {
 	EXPECT_EQ("16711807", agi::Color(127, 0, 255).GetSsaFormatted());
 	EXPECT_EQ("1056816", agi::Color(48, 32, 16).GetSsaFormatted());
 }
+
+TEST(lagi_color, parse) {
+	EXPECT_EQ(agi::Color(0x10, 0x20, 0x30, 0), agi::Color::Parse("#102030"));
+	EXPECT_EQ(agi::Color(0x10, 0x20, 0x30, 0x40), agi::Color::Parse("&H40302010"));
+	EXPECT_EQ(agi::Color(0x10, 0x20, 0x30, 0), agi::Color::Parse("&H302010&"));
+	EXPECT_EQ(std::nullopt, agi::Color::Parse("red"));
+	EXPECT_EQ(std::nullopt, agi::Color::Parse(""));
+}

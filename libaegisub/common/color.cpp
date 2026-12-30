@@ -28,6 +28,12 @@ Color::Color(std::string_view str) {
 	parser::parse(*this, str);
 }
 
+std::optional<Color> Color::Parse(std::string_view str) {
+	Color color;
+	if (!parser::parse(color, str)) return {};
+	return color;
+}
+
 std::string Color::GetAssStyleFormatted() const {
 	return agi::format("&H%02X%02X%02X%02X", a, b, g, r);
 }

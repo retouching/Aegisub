@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -27,6 +28,10 @@ namespace agi {
 		Color() = default;
 		Color(unsigned char r, unsigned char g, unsigned char b, unsigned char a = 0);
 		Color(std::string_view str);
+
+		/// Parse a color in one of the formats used in ASS and SSA, or in CSS
+		/// @return Nothing if it isn't a valid color
+		static std::optional<Color> Parse(std::string_view str);
 
 		bool operator==(Color const&) const noexcept = default;
 

@@ -28,7 +28,15 @@ namespace agi::mcp {
 namespace {
 using json_util::Type;
 
-constexpr bool ReadOnly = true;
+/// What a tool does to the user's work
+enum Effect {
+	/// Nothing
+	ReadOnly,
+	/// Only changes which can be undone in Aegisub
+	Reversible,
+	/// Overwrites files or drops changes
+	Destructive,
+};
 
 #define REGION R"({
 	"type": "object",
@@ -42,8 +50,30 @@ constexpr bool ReadOnly = true;
 	"required": ["x", "y", "width", "height"]
 })"
 
+#define EXPECTED_REVISION R"("expected_revision": {
+	"type": "integer",
+	"description": "Change nothing if the script's revision is no longer this one, because the user has edited it in the meantime"
+})"
+
+/// Members of a line, except for its ID
+#define LINE_FIELDS R"(
+	"start_ms": {"type": "integer", "minimum": 0},
+	"end_ms": {"type": "integer", "minimum": 0},
+	"first_frame": {"type": "integer", "description": "First video frame to show the line on, instead of start_ms"},
+	"last_frame": {"type": "integer", "description": "Last video frame to show the line on, instead of end_ms"},
+	"text": {"type": "string", "description": "Text with its override tags, where \\N is a line break"},
+	"style": {"type": "string"},
+	"actor": {"type": "string"},
+	"effect": {"type": "string"},
+	"layer": {"type": "integer", "minimum": 0},
+	"margin_left": {"type": "integer", "minimum": 0},
+	"margin_right": {"type": "integer", "minimum": 0},
+	"margin_vertical": {"type": "integer", "minimum": 0},
+	"comment": {"type": "boolean", "description": "Is this a comment, which isn't shown on the video?"}
+)"
+
 /// A tool implemented by Aegisub
-Tool AppTool(bool read_only, const char *name, const char *description, const char *properties, std::vector<std::string> required = {}) {
+Tool AppTool(Effect effect, const char *name, const char *description, const char *properties, std::vector<std::string> required = {}) {
 	json::Object schema;
 	schema["type"] = "object";
 	schema["properties"] = json_util::from_string(properties);
@@ -54,7 +84,7 @@ Tool AppTool(bool read_only, const char *name, const char *description, const ch
 			names.push_back(std::move(argument));
 		schema["required"] = std::move(names);
 	}
-	return {name, description, std::move(schema), read_only, false};
+	return {name, description, std::move(schema), effect == ReadOnly, effect == Destructive, false};
 }
 
 /// A tool implemented by the bridge. These only affect the connection.
@@ -116,7 +146,7 @@ std::vector<Tool> MakeTools() {
 		"Get the [Script Info] section of the script, and the list of its attached fonts and pictures.",
 		"{}"));
 
-	tools.push_back(AppTool(!ReadOnly, "set_selection",
+	tools.push_back(AppTool(Reversible, "set_selection",
 		"Select lines in the grid, to show them to the user or before a command which acts on the selected lines.",
 		R"({
 			"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "description": "IDs of the lines to select"},
@@ -182,7 +212,7 @@ std::vector<Tool> MakeTools() {
 		})",
 		{"points"}));
 
-	tools.push_back(AppTool(!ReadOnly, "seek_video",
+	tools.push_back(AppTool(Reversible, "seek_video",
 		"Show a frame of the video to the user in the window. To look at a frame yourself, use view_frame.",
 		R"({
 			"frame": {"type": "integer", "description": "Frame number, starting at 0"},
@@ -210,7 +240,7 @@ std::vector<Tool> MakeTools() {
 		})",
 		{"from_ms", "to_ms"}));
 
-	tools.push_back(AppTool(!ReadOnly, "play",
+	tools.push_back(AppTool(Reversible, "play",
 		"Play a line or a range of the video and audio to the user. You can't hear it: use view_audio instead.",
 		R"({
 			"id": {"type": "integer", "description": "ID of the line to play"},
@@ -218,7 +248,203 @@ std::vector<Tool> MakeTools() {
 			"to_ms": {"type": "integer", "description": "End time, instead of a line"}
 		})"));
 
-	tools.push_back(AppTool(!ReadOnly, "stop", "Stop playing the video and audio.", "{}"));
+	tools.push_back(AppTool(Reversible, "stop", "Stop playing the video and audio.", "{}"));
+
+	tools.push_back(AppTool(Reversible, "add_lines",
+		"Add subtitle lines. They go at the end of the script unless before or after is given. The result has the IDs of "
+		"the new lines, in the same order. Like all the tools which edit the script, it adds one step to the undo history.",
+		R"({
+			"lines": {"type": "array", "minItems": 1, "maxItems": 2000, "description": "The new lines. Each needs a start, an end and a text", "items": {
+				"type": "object",
+				"properties": {)" LINE_FIELDS R"(},
+				"required": ["text"]
+			}},
+			"before": {"type": "integer", "description": "ID of the line to insert them before"},
+			"after": {"type": "integer", "description": "ID of the line to insert them after"},
+			)" EXPECTED_REVISION R"(
+		})",
+		{"lines"}));
+
+	tools.push_back(AppTool(Reversible, "update_lines",
+		"Change subtitle lines. Each change applies to all the lines in its ids, and only to the members it has. "
+		"Use a single call for many lines: either all the changes are made or none is.",
+		R"({
+			"changes": {"type": "array", "minItems": 1, "maxItems": 2000, "description": "What to change", "items": {
+				"type": "object",
+				"properties": {
+					"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "description": "IDs of the lines to change"},
+					)" LINE_FIELDS R"(
+				},
+				"required": ["ids"]
+			}},
+			)" EXPECTED_REVISION R"(
+		})",
+		{"changes"}));
+
+	tools.push_back(AppTool(Reversible, "delete_lines",
+		"Delete subtitle lines. An empty script always gets a new empty line.",
+		R"({
+			"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "description": "IDs of the lines to delete"},
+			)" EXPECTED_REVISION R"(
+		})",
+		{"ids"}));
+
+	tools.push_back(AppTool(Reversible, "duplicate_lines",
+		"Copy subtitle lines. The copies go right after the last of the lines, and the result has their IDs.",
+		R"({
+			"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "description": "IDs of the lines to copy"},
+			)" EXPECTED_REVISION R"(
+		})",
+		{"ids"}));
+
+	tools.push_back(AppTool(Reversible, "move_lines",
+		"Move subtitle lines to another place of the script, in the order given. When lines on the same layer overlap, the "
+		"later ones in the script are drawn above.",
+		R"({
+			"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "description": "IDs of the lines to move"},
+			"before": {"type": "integer", "description": "ID of the line to move them before"},
+			"after": {"type": "integer", "description": "ID of the line to move them after"},
+			)" EXPECTED_REVISION R"(
+		})",
+		{"ids"}));
+
+	tools.push_back(AppTool(Reversible, "split_line",
+		"Cut a subtitle line into several which follow each other. The first one keeps the ID. The times in \\move, \\t, "
+		"\\fad and karaoke tags count from the start of each line, and aren't adjusted.",
+		R"({
+			"id": {"type": "integer", "description": "ID of the line to split"},
+			"times_ms": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "description": "Times to cut it at, in order"},
+			"texts": {"type": "array", "items": {"type": "string"}, "description": "Text of each part: one more than there are times. All parts keep the whole text by default"},
+			)" EXPECTED_REVISION R"(
+		})",
+		{"id", "times_ms"}));
+
+	tools.push_back(AppTool(Reversible, "join_lines",
+		"Merge subtitle lines into the first of them, which then lasts until the end of the last one.",
+		R"({
+			"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "description": "IDs of the lines to join"},
+			"mode": {"type": "string", "enum": ["space", "line_break", "karaoke", "keep_first"], "description": "What to put between the texts: a space (default), a line break, or karaoke tags with the duration of each line. keep_first drops the texts of the others"},
+			)" EXPECTED_REVISION R"(
+		})",
+		{"ids"}));
+
+	tools.push_back(AppTool(Reversible, "sort_lines",
+		"Sort the subtitle lines. Lines which are equal keep their order.",
+		R"({
+			"by": {"type": "string", "enum": ["start", "end", "style", "actor", "effect", "layer"], "description": "What to sort them by"},
+			"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "description": "Only sort these lines, among the places they take"},
+			)" EXPECTED_REVISION R"(
+		})",
+		{"by"}));
+
+	tools.push_back(AppTool(Reversible, "set_style",
+		"Change a style, or create it if there is none with this name. What isn't given stays the same, or is that of "
+		"Aegisub's default style for a new one. All lines which use the style change with it. Colors can be &HAABBGGRR or #RRGGBB.",
+		R"({
+			"name": {"type": "string", "description": "Name of the style"},
+			"new_name": {"type": "string", "description": "Rename the style, also in the lines which use it"},
+			"copy_from": {"type": "string", "description": "Name of the style to take what isn't given from"},
+			"font": {"type": "string", "description": "Name of the font family"},
+			"size": {"type": "number", "minimum": 0, "description": "Font size"},
+			"primary_color": {"type": "string", "description": "Color of the text"},
+			"secondary_color": {"type": "string", "description": "Color of karaoke syllables before they are sung"},
+			"outline_color": {"type": "string", "description": "Color of the outline"},
+			"shadow_color": {"type": "string", "description": "Color of the shadow"},
+			"bold": {"type": "boolean", "description": "Bold"},
+			"italic": {"type": "boolean", "description": "Italic"},
+			"underline": {"type": "boolean", "description": "Underline"},
+			"strikeout": {"type": "boolean", "description": "Strikeout"},
+			"scale_x": {"type": "number", "minimum": 0, "description": "Horizontal scale in percent"},
+			"scale_y": {"type": "number", "minimum": 0, "description": "Vertical scale in percent"},
+			"spacing": {"type": "number", "description": "Extra space between characters"},
+			"angle": {"type": "number", "description": "Rotation in degrees, counterclockwise"},
+			"border_style": {"type": "integer", "enum": [1, 3, 4], "description": "1: outline and shadow; 3: opaque box; 4: a single box behind all lines"},
+			"outline": {"type": "number", "minimum": 0, "description": "Width of the outline"},
+			"shadow": {"type": "number", "minimum": 0, "description": "Distance of the shadow"},
+			"alignment": {"type": "integer", "minimum": 1, "maximum": 9, "description": "Position on the screen as on a numeric keypad: 2 is bottom center, 8 is top center"},
+			"margin_left": {"type": "integer", "minimum": 0, "description": "Left margin"},
+			"margin_right": {"type": "integer", "minimum": 0, "description": "Right margin"},
+			"margin_vertical": {"type": "integer", "minimum": 0, "description": "Vertical margin"},
+			"encoding": {"type": "integer", "minimum": -1, "maximum": 255, "description": "Font encoding, 1 unless the font needs another one"},
+			)" EXPECTED_REVISION R"(
+		})",
+		{"name"}));
+
+	tools.push_back(AppTool(Reversible, "delete_styles",
+		"Delete styles of the script. Fails if lines use one of them, unless replace_with is given.",
+		R"({
+			"names": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "Names of the styles to delete"},
+			"replace_with": {"type": "string", "description": "Name of the style to give to the lines which use them"},
+			)" EXPECTED_REVISION R"(
+		})",
+		{"names"}));
+
+	tools.push_back(AppTool(Reversible, "set_script_info",
+		"Change entries of the [Script Info] section, such as Title, PlayResX, PlayResY, WrapStyle or ScaledBorderAndShadow. "
+		"Changing the resolution this way doesn't move nor resize the existing lines.",
+		R"({
+			"entries": {"type": "array", "minItems": 1, "description": "Entries to set", "items": {
+				"type": "object",
+				"properties": {
+					"name": {"type": "string"},
+					"value": {"type": "string", "description": "Leave it out to remove the entry"}
+				},
+				"required": ["name"]
+			}},
+			)" EXPECTED_REVISION R"(
+		})",
+		{"entries"}));
+
+	tools.push_back(AppTool(Reversible, "undo",
+		"Undo the last changes to the script, whether you or the user made them: the result tells which. Yours are marked with (AI).",
+		R"({
+			"count": {"type": "integer", "minimum": 1, "maximum": 100, "description": "How many changes to undo, 1 by default"},
+			)" EXPECTED_REVISION R"(
+		})"));
+
+	tools.push_back(AppTool(Reversible, "redo",
+		"Redo the last changes which were undone.",
+		R"({
+			"count": {"type": "integer", "minimum": 1, "maximum": 100, "description": "How many changes to redo, 1 by default"},
+			)" EXPECTED_REVISION R"(
+		})"));
+
+	tools.push_back(AppTool(Destructive, "open_file",
+		"Open a subtitle, video, audio, timecodes or keyframes file in the window, in place of the current one of this kind. "
+		"The result is that of get_status. A long video may take minutes to index the first time.",
+		R"({
+			"path": {"type": "string", "description": "Absolute path of the file"},
+			"type": {"type": "string", "enum": ["subtitles", "video", "audio", "timecodes", "keyframes"], "description": "What to open it as. By default, it depends on the extension. Use subtitles to read those inside of a video"},
+			"encoding": {"type": "string", "description": "Character set of a subtitle file, detected by default"},
+			"discard_changes": {"type": "boolean", "description": "Open the subtitles even though the current ones have unsaved changes, which are lost. Ask the user first"}
+		})",
+		{"path"}));
+
+	tools.push_back(AppTool(Destructive, "close_file",
+		"Close one of the open files. Closing the subtitles starts a new script.",
+		R"({
+			"type": {"type": "string", "enum": ["subtitles", "video", "audio", "timecodes", "keyframes"], "description": "What to close"},
+			"discard_changes": {"type": "boolean", "description": "Close the subtitles even though they have unsaved changes, which are lost. Ask the user first"}
+		})",
+		{"type"}));
+
+	tools.push_back(AppTool(Destructive, "save_subtitles",
+		"Save the script to the file it was opened from, or to another one, which then becomes the open file.",
+		R"({
+			"path": {"type": "string", "description": "Absolute path of another file, ending in .ass"},
+			"overwrite": {"type": "boolean", "description": "Replace this other file if it exists"}
+		})"));
+
+	tools.push_back(AppTool(Destructive, "export_subtitles",
+		"Write a copy of the script to a file, in the format of its extension: .ass, .ssa, .srt, .ttxt or .txt. "
+		"The open file stays the same.",
+		R"({
+			"path": {"type": "string", "description": "Absolute path of the file"},
+			"overwrite": {"type": "boolean", "description": "Replace the file if it exists"},
+			"encoding": {"type": "string", "description": "Character set, UTF-8 by default"},
+			"filters": {"type": "array", "items": {"type": "string"}, "description": "Names of the export filters to apply, none by default. An unknown name gives the list of those which exist"}
+		})",
+		{"path"}));
 
 	return tools;
 }
@@ -350,6 +576,7 @@ json::Object ListTools() {
 	for (auto const& tool : Tools()) {
 		json::Object annotations;
 		annotations["readOnlyHint"] = tool.read_only;
+		if (!tool.read_only) annotations["destructiveHint"] = tool.destructive;
 		// Everything happens within Aegisub and the user's files
 		annotations["openWorldHint"] = false;
 
