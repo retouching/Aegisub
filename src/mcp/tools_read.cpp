@@ -144,16 +144,6 @@ json::Object GetScriptInfo(Request& request) {
 	result["attachments"] = std::move(attachments);
 	return JsonResult(result);
 }
-
-json::Object SetSelection(Request& request) {
-	auto lines = request.FindLines(*request.Get<std::vector<int>>("ids"));
-	auto active = lines.front();
-	if (auto id = request.Get<int>("active"))
-		active = request.FindLines({*id}).front();
-
-	request.c->selectionController->SetSelectionAndActive(Selection(lines.begin(), lines.end()), active);
-	return agi::mcp::TextResult("Selected " + std::to_string(request.c->selectionController->GetSelectedSet().size()) + " lines.");
-}
 }
 
 void AddReadTools(ToolMap& tools) {
@@ -161,7 +151,6 @@ void AddReadTools(ToolMap& tools) {
 	tools["list_lines"] = Immediate(ListLines);
 	tools["list_styles"] = Immediate(ListStyles);
 	tools["get_script_info"] = Immediate(GetScriptInfo);
-	tools["set_selection"] = Immediate(SetSelection);
 }
 
 }

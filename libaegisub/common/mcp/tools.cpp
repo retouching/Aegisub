@@ -101,6 +101,14 @@ enum Effect {
 	"max_hidden": {"type": "integer", "minimum": 0, "maximum": 200, "description": "For how many frames it can be hidden before giving up, 12 by default"},
 	"name": {"type": "string", "description": "Name to tell it apart from others"})"
 
+/// What to search for in the lines
+#define FIND R"("find": {"type": "string", "description": "Text or regular expression to look for"},
+	"field": {"type": "string", "enum": ["text", "style", "actor", "effect"], "description": "Where to look for it, the text by default"},
+	"match": {"type": "string", "enum": ["contains", "whole", "regex"], "description": "Is it a part of the field (default), all of it, or a regular expression?"},
+	"match_case": {"type": "boolean", "description": "Tell upper and lower case apart, off by default"},
+	"skip_tags": {"type": "boolean", "description": "Look at the text as if it had no override tags"},
+	"type": {"type": "string", "enum": ["dialogue", "comment"], "description": "Only look at the lines of this type"})"
+
 /// A tool implemented by Aegisub
 Tool AppTool(Effect effect, const char *name, const char *description, const char *properties, std::vector<std::string> required = {}) {
 	json::Object schema;
@@ -176,12 +184,15 @@ std::vector<Tool> MakeTools() {
 		"{}"));
 
 	tools.push_back(AppTool(Reversible, "set_selection",
-		"Select lines in the grid, to show them to the user or before a command which acts on the selected lines.",
+		"Select lines in the grid, to show them to the user or before a command which acts on the selected lines. Give either their ids or "
+		"what to find in them.",
 		R"({
 			"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "description": "IDs of the lines to select"},
-			"active": {"type": "integer", "description": "ID of the line to open in the edit box, the first one by default"}
-		})",
-		{"ids"}));
+			)" FIND R"(,
+			"invert": {"type": "boolean", "description": "With find, use the lines which don't match instead"},
+			"action": {"type": "string", "enum": ["set", "add", "remove", "keep"], "description": "Select only these lines (default), add them to the selection, remove them from it, or keep only them in it"},
+			"active_id": {"type": "integer", "description": "ID of the line to open in the edit box, by default the first one"}
+		})"));
 
 	tools.push_back(AppTool(ReadOnly, "view_frame",
 		"See a frame of the video, as Aegisub renders it with the subtitles. All positions, here and in the other tools, are "
@@ -365,6 +376,47 @@ std::vector<Tool> MakeTools() {
 			)" EXPECTED_REVISION R"(
 		})",
 		{"by"}));
+
+	tools.push_back(AppTool(Reversible, "find_replace",
+		"Find text in the lines, and replace it if replace_with is given. To only narrow lines down, list_lines is simpler. The result "
+		"shows the lines as they are afterwards.",
+		R"({
+			)" FIND R"(,
+			"replace_with": {"type": "string", "description": "What to put in its place, which can be empty. With a regular expression, $1 is its first group and a backslash has to be doubled, as in \\\\N"},
+			"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "description": "IDs of the lines to look at, all of them by default"},
+			)" EXPECTED_REVISION R"(
+		})",
+		{"find"}));
+
+	tools.push_back(AppTool(Reversible, "shift_times",
+		"Move lines in time, all of them by default, for instance when the video has a different beginning.",
+		R"({
+			"ms": {"type": "integer", "description": "How much later, in milliseconds. Negative for earlier"},
+			"frames": {"type": "integer", "description": "How much later, in frames of the video, instead of ms"},
+			"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "description": "IDs of the lines to move"},
+			"from_id": {"type": "integer", "description": "Move this line and all those after it in the script, instead of giving ids"},
+			"times": {"type": "string", "enum": ["both", "start", "end"], "description": "Which times to move, both by default"},
+			)" EXPECTED_REVISION R"(
+		})"));
+
+	tools.push_back(AppTool(Reversible, "postprocess_timing",
+		"Correct the times of lines which were timed to the voices: start them a bit earlier and end them later, join those which "
+		"almost touch, and snap them to scene changes. Only what is given is done, in this order. Common values are 100 and 350 for the leads, 300 "
+		"for gaps, 50 for overlaps, and 150 to 250 for keyframes. Comments are left alone.",
+		R"({
+			"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "description": "IDs of the lines to correct, all of them by default. Others aren't taken into account"},
+			"styles": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "Only the lines with these styles. Leave out those of signs and songs"},
+			"lead_in_ms": {"type": "integer", "minimum": 0, "description": "Start lines this much earlier, unless another one is there"},
+			"lead_out_ms": {"type": "integer", "minimum": 0, "description": "End lines this much later, unless another one is there"},
+			"max_gap_ms": {"type": "integer", "minimum": 0, "description": "Join lines with at most this much time between them"},
+			"max_overlap_ms": {"type": "integer", "minimum": 0, "description": "Separate lines which overlap by at most this"},
+			"bias": {"type": "number", "minimum": 0, "maximum": 1, "description": "Where joined lines meet: 0 is the end of the first one, 1 the start of the second, 0.9 by default"},
+			"start_before_keyframe_ms": {"type": "integer", "minimum": 0, "description": "Move starts to a keyframe which comes at most this much later"},
+			"start_after_keyframe_ms": {"type": "integer", "minimum": 0, "description": "Move starts to a keyframe which was at most this much earlier"},
+			"end_before_keyframe_ms": {"type": "integer", "minimum": 0, "description": "Move ends to a keyframe which comes at most this much later"},
+			"end_after_keyframe_ms": {"type": "integer", "minimum": 0, "description": "Move ends to a keyframe which was at most this much earlier"},
+			)" EXPECTED_REVISION R"(
+		})"));
 
 	tools.push_back(AppTool(Reversible, "set_style",
 		"Change a style, or create it if there is none with this name. What isn't given stays the same, or is that of "

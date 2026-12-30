@@ -74,7 +74,7 @@ CommandPolicy GetCommandPolicy(std::string_view command) {
 		{"timecode/save", {Replaced, "save_file"}},
 		{"tool/export", {Replaced, "export_subtitles"}},
 		{"tool/font_collector", {Replaced, "collect_fonts"}},
-		{"tool/line/select", {Replaced, "select_lines"}},
+		{"tool/line/select", {Replaced, "set_selection, which can look for text too"}},
 		{"tool/resampleres", {Replaced, "resample_resolution"}},
 		{"tool/style/assistant", {Replaced, "update_lines, which can set the style of any lines"}},
 		{"tool/style/manager", {Replaced, "list_styles, set_style, delete_styles and manage_style_catalog"}},

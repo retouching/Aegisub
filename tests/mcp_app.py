@@ -347,7 +347,7 @@ def test_read(env):
     assert "There is no line with ID 123456" in fails(call, "list_lines", ids=[123456])
     assert "open video" in fails(call, "list_lines", frames=True)
 
-    call.text("set_selection", ids=[lines[1]["id"], lines[3]["id"]], active=lines[3]["id"])
+    call.text("set_selection", ids=[lines[1]["id"], lines[3]["id"]], active_id=lines[3]["id"])
     assert numbers(selected=True) == [2, 4]
     assert call("get_status")["script"]["active_line"] == lines[3]["id"]
 
@@ -486,7 +486,7 @@ def test_edit(env):
     call("undo", count=2)
 
     # The active line has to change when it is deleted
-    call.text("set_selection", ids=[first, sign], active=sign)
+    call.text("set_selection", ids=[first, sign], active_id=sign)
     call("delete_lines", ids=[sign, sign])
     assert call("get_status")["script"]["active_line"] == comment
     assert [line["id"] for line in call("list_lines", selected=True)["lines"]] == [first]
@@ -1103,6 +1103,111 @@ def test_commands(env):
     assert result["script_changed"], result
     effects = [line for line in call("list_lines")["lines"] if line.get("effect") == "fx"]
     assert [line["text"].split("}")[-1] for line in effects][-2:] == ["a", "b"], effects
+
+
+def test_batch(env):
+    """Finding lines, and changing many at once"""
+    video = write_video(env.directory / "video.y4m")
+    _, call = env.start(env.write("batch.ass", SCRIPT), video)
+    wait_until(lambda: call("get_status")["video"])
+    original = call("list_lines")
+    first, sign, comment, last = (line["id"] for line in original["lines"])
+
+    # Selection
+    def select(**arguments):
+        return call("set_selection", **arguments)["selected_ids"]
+    assert select(find="BONJOUR") == [first]
+    assert select(find="bonjour", match_case=True, invert=True) == [first, sign, comment, last]
+    assert select(find="bonjour", invert=True, type="dialogue") == [sign, last]
+    assert select(find="Default", field="style", match="whole", action="remove") == [sign, last]
+    assert select(ids=[first], action="add") == [first, sign, last]
+    assert select(find="^.{0,3}Bon|PAN", match="regex", action="keep") == [first, sign]
+    assert select(ids=[last, first]) == [first, last] and call("get_status")["script"]["active_line"] == last
+    assert select(ids=[last, first], active_id=first) == [first, last] and call("get_status")["script"]["active_line"] == first
+    assert "no line selected" in fails(call, "set_selection", find="nowhere to be found")
+    assert "isn't valid" in fails(call, "set_selection", find="(", match="regex")
+    assert "either ids or find" in fails(call, "set_selection", action="add")
+    assert "must be one of" in fails(call, "set_selection", ids=[first], active_id=last)
+    assert call("list_lines") == original
+
+    # Find and replace
+    def text(id):
+        return call("list_lines", ids=[id])["lines"][0]["text"]
+    result = call("find_replace", find="bonjour")
+    assert result["lines_found"] == 1 and result["lines"][0]["id"] == first and "replaced" not in result, result
+    assert result["revision"] == original["revision"], result
+    result = call("find_replace", find="bonjour", replace_with="Salut\nà tous")
+    assert result["replaced"] == 1 and text(first) == "Salut\\Nà tous, ça va ?" and result["lines"][0]["text"] == text(first), result
+    call("undo")
+    assert call("list_lines") == original
+
+    call("update_lines", changes=[{"ids": [first], "text": "{\\b1}b{\\i1}on b1on{\\b0}"}])
+    assert call("find_replace", find="b(1|on)", match="regex", replace_with="<$1>", skip_tags=True)["replaced"] == 2
+    # The tags within a match go away with it
+    assert text(first) == "{\\b1}<on> <1>on{\\b0}", text(first)
+    call("undo")
+    assert call("find_replace", find="(?<=1)on$", match="regex", replace_with="\\\\N$&", skip_tags=True)["replaced"] == 1
+    assert text(first) == "{\\b1}b{\\i1}on b1\\Non{\\b0}", text(first)
+    call("undo")
+    assert call("find_replace", find="b", replace_with="B", skip_tags=True)["replaced"] == 2
+    assert text(first) == "{\\b1}B{\\i1}on B1on{\\b0}", text(first)
+    call("undo")
+    assert call("find_replace", find="b1", match="regex", replace_with="x")["replaced"] == 2 and text(first).startswith("{\\x}")
+    call("undo", count=2)
+
+    assert "Give some text" in fails(call, "find_replace", find="")
+    assert call("find_replace", find="alice", field="actor", match="whole", replace_with="Bob, le\nchef")["lines"][0]["actor"] == "Bob; le chef"
+    call("undo")
+    assert call("find_replace", find="Default", field="style", replace_with="Sign", ids=[first])["replaced"] == 1
+    assert [line["style"] for line in call("list_lines")["lines"]] == ["Sign", "Sign", "Default", "Missing"]
+    call("undo")
+    assert call("find_replace", find="nowhere to be found", replace_with="")["replaced"] == 0
+    assert "script has changed" in fails(call, "find_replace", find="a", replace_with="b", expected_revision=original["revision"] + 1000)
+    assert call("list_lines") == original
+
+    # Shifting
+    def times():
+        return [(line["start_ms"], line["end_ms"]) for line in call("list_lines")["lines"]]
+    before = times()
+    result = call("shift_times", ms=1500)
+    assert result["lines"] == 4 and times() == [(start + 1500, end + 1500) for start, end in before], result
+    call("undo")
+    result = call("shift_times", ms=-1500, times="start", from_id=sign)
+    assert result["lines"] == 3 and times() == [before[0], *((max(start - 1500, 0), end) for start, end in before[1:])], times()
+    assert result.get("stopped_at_zero", 0) == sum(start < 1500 for start, end in before[1:]), result
+    call("undo")
+    frames = [(line["first_frame"], line["last_frame"]) for line in call("list_lines", ids=[first, last], frames=True)["lines"]]
+    call("shift_times", frames=2, ids=[last, first])
+    assert [(line["first_frame"], line["last_frame"]) for line in call("list_lines", ids=[first, last], frames=True)["lines"]] == [(a + 2, b + 2) for a, b in frames]
+    call("undo")
+    assert call("shift_times", ms=-900000, times="end")["end_before_start"] > 0
+    call("undo")
+    for arguments in ({}, {"ms": 1, "frames": 1}, {"ms": 0}, {"ms": 1, "ids": [first], "from_id": first}):
+        fails(call, "shift_times", **arguments)
+    assert call("list_lines") == original
+
+    # Post-processing
+    call("update_lines", changes=[{"ids": [first], "start_ms": 100, "end_ms": 900}, {"ids": [last], "start_ms": 1000, "end_ms": 1500}])
+    result = call("postprocess_timing", lead_in_ms=50, lead_out_ms=20, ids=[first, last, comment])
+    assert result["changed_ids"] == [first, last] and (times()[0], times()[3]) == ((50, 920), (950, 1520)), times()
+    call("undo")
+    call("update_lines", changes=[{"ids": [last], "style": "Default"}])
+    call("postprocess_timing", max_gap_ms=100, bias=0.5, styles=["Default"])
+    assert (times()[0], times()[3]) == ((100, 950), (950, 1500)), times()
+    call("undo", count=2)
+    env.write("keys.txt", "# keyframe format v1\nfps 0\n0\n26\n40\n")
+    call("open_file", path=str(env.directory / "keys.txt"), type="keyframes")
+    call("postprocess_timing", start_before_keyframe_ms=100, end_after_keyframe_ms=0, ids=[last])
+    assert call("list_lines", ids=[last], frames=True)["lines"][0]["first_frame"] == 26, call("list_lines", ids=[last], frames=True)
+    call("undo")
+    result = call("postprocess_timing", max_gap_ms=1, ids=[last])
+    assert result["changed"] == 0 and result["lines"] == 1, result
+    assert "at least one thing" in fails(call, "postprocess_timing", bias=1)
+    assert "no style named" in fails(call, "postprocess_timing", lead_in_ms=1, styles=["Nope"])
+    assert "isn't a comment" in fails(call, "postprocess_timing", lead_in_ms=1, ids=[comment])
+    call("close_file", type="video")
+    call("close_file", type="keyframes")
+    assert "no keyframes" in fails(call, "postprocess_timing", start_before_keyframe_ms=100)
 
 
 def test_files(env):

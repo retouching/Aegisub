@@ -47,6 +47,9 @@ std::optional<EntryList<AssDialogue>::iterator> GetPosition(Request const& reque
 /// Sort lines as in the script, and drop those given twice
 std::vector<AssDialogue *> InScriptOrder(std::vector<AssDialogue *> lines);
 
+/// Get the lines a tool acts on: those in its argument ids, or else all of them
+std::vector<AssDialogue *> TargetLines(Request const& request);
+
 /// Take lines out of the script and commit. The selection and the active line
 /// stay the same as far as possible.
 /// @param type Other changes made at the same time
