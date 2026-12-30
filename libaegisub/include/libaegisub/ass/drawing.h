@@ -82,6 +82,11 @@ public:
 	/// as others turn Bezier curves into something else.
 	void Transform(std::function<Point (Point)> const& function);
 
+	/// Split lines and curves into pieces, and add the lines which close shapes,
+	/// so that the drawing can bend
+	/// @param length Longest piece to leave
+	void Subdivide(double length);
+
 	/// Get the rectangle all points are in, control points included
 	Bounds GetBounds() const;
 

@@ -23,6 +23,7 @@
 #include "libaegisub/util.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 #include <optional>
@@ -136,6 +137,58 @@ void Drawing::AddCurve(std::span<const Point> points, bool closed) {
 void Drawing::Transform(std::function<Point (Point)> const& function) {
 	for (auto& command : commands)
 		std::ranges::transform(command.points, command.points.begin(), function);
+}
+
+void Drawing::Subdivide(double length) {
+	auto old = std::move(commands);
+	commands.clear();
+	Point start, current;
+	auto pieces = [&](double distance) { return std::clamp(static_cast<int>(std::ceil(distance / length)), 1, 100); };
+	auto distance = [](Point a, Point b) { return std::hypot(b.x - a.x, b.y - a.y); };
+	auto line = [&](Point to) {
+		int count = pieces(distance(current, to));
+		auto from = current;
+		for (int i = 1; i < count; ++i) LineTo(from + (to - from) * (static_cast<double>(i) / count));
+		LineTo(to);
+		current = to;
+	};
+	auto close = [&] {
+		if (!commands.empty() && current != start) line(start);
+	};
+
+	for (auto const& command : old) {
+		auto const& points = command.points;
+		if (command.type == 'm' || command.type == 'n') {
+			if (command.type == 'm') close();
+			commands.push_back(command);
+			start = current = points.back();
+		}
+		else if (command.type == 'l') {
+			for (auto p : points) line(p);
+		}
+		else if (command.type == 'b' && points.size() % 3 == 0) {
+			for (size_t i = 0; i < points.size(); i += 3) {
+				std::array<Point, 4> curve{current, points[i], points[i + 1], points[i + 2]};
+				int count = pieces(distance(curve[0], curve[1]) + distance(curve[1], curve[2]) + distance(curve[2], curve[3]));
+				for (int left = count; left > 1; --left) {
+					// De Casteljau's algorithm gives both parts of the curve
+					auto between = [&](Point a, Point b) { return a + (b - a) * (1. / left); };
+					auto a = between(curve[0], curve[1]), b = between(curve[1], curve[2]), c = between(curve[2], curve[3]);
+					auto d = between(a, b), e = between(b, c), middle = between(d, e);
+					CurveTo(a, d, middle);
+					curve = {middle, e, c, curve[3]};
+				}
+				CurveTo(curve[1], curve[2], curve[3]);
+				current = curve[3];
+			}
+		}
+		else {
+			commands.push_back(command);
+			if (!points.empty()) current = points.back();
+		}
+	}
+	// Clips and drawings are closed without it, but then with a straight line
+	if (!commands.empty() && commands.back().type != 's' && commands.back().type != 'p' && commands.back().type != 'c') close();
 }
 
 Bounds Drawing::GetBounds() const {

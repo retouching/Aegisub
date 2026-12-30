@@ -91,3 +91,15 @@ TEST(lagi_drawing, transform) {
 	drawing.Transform([](Point p) { return Point{p.y + 1, p.x * 2}; });
 	EXPECT_EQ("m 1 0 l 1 20 b 3 2 5 6 7 10", drawing.ToString());
 }
+
+TEST(lagi_drawing, subdivide) {
+	Drawing square("m 0 0 l 10 0 10 10 0 10");
+	square.Subdivide(5);
+	EXPECT_EQ("m 0 0 l 5 0 10 0 10 5 10 10 5 10 0 10 0 5 0 0", square.ToString());
+	square.Subdivide(100);
+	EXPECT_EQ("m 0 0 l 5 0 10 0 10 5 10 10 5 10 0 10 0 5 0 0", square.ToString());
+
+	Drawing curve("m 0 0 b 0 10 10 10 10 0 m 20 20 l 30 20 30 30");
+	curve.Subdivide(16);
+	EXPECT_EQ("m 0 0 b 0 5 2.5 7.5 5 7.5 7.5 7.5 10 5 10 0 l 0 0 m 20 20 l 30 20 30 30 20 20", curve.ToString());
+}
