@@ -8,6 +8,7 @@ On Linux it runs in Xvfb, so that no window appears.
 import array
 import base64
 import concurrent.futures
+import ctypes
 import json
 import math
 import os
@@ -286,6 +287,19 @@ def wait_until(function):
             return result
         time.sleep(0.05)
     raise AssertionError("Nothing happened")
+
+
+def terminate(pid):
+    """Stop a process which isn't a child of this one"""
+    if sys.platform != "win32":
+        return os.kill(pid, signal.SIGTERM)
+    # Its files can't be removed until it has exited
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    process = ctypes.c_void_p(kernel32.OpenProcess(0x100000, False, pid))  # SYNCHRONIZE
+    os.kill(pid, signal.SIGTERM)
+    kernel32.WaitForSingleObject(process, 10000)
+    kernel32.CloseHandle(process)
 
 
 def fails(function, *arguments, **named):
@@ -923,7 +937,7 @@ def test_launch(env):
         assert "Aegisub was started" in message, message
         assert call("get_status")["script"]["lines"] == 1
     finally:
-        os.kill(int(call("list_windows")[0]["id"]), signal.SIGTERM)
+        terminate(int(call("list_windows")[0]["id"]))
 
 
 def test_two_processes(env):
