@@ -14,6 +14,7 @@
 //
 // Aegisub Project http://www.aegisub.org/
 
+#include <libaegisub/motion/projection.h>
 #include <libaegisub/motion/track.h>
 
 #include <main.h>
@@ -533,4 +534,46 @@ TEST(lagi_motion, fit) {
 		check(Transform{{1, .2, 5, -.1, 1.4, 8, .001, -.002, 1}}, Model::Perspective, outlier);
 	}
 	EXPECT_FALSE(Fit({{0, 0}}, {{1, 1}}, Model::Similarity));
+}
+
+TEST(lagi_motion, projection) {
+	auto same = [](Transform const& a, Transform const& b) {
+		for (Point p : {Point{0, 0}, Point{60, 0}, Point{-20, 45}, Point{70, -30}}) {
+			if (Distance(a(p), b(p)) > 1e-6) return false;
+		}
+		return true;
+	};
+
+	// What libass draws, as measured on its output
+	Projection tilted{{320, 180}, {100, 300}, 20, -30, 40, .8, 1.2, -.3};
+	auto corner = tilted.ToTransform(156.25, 0)(Point{120, 60});
+	EXPECT_NEAR(367.138, corner.x, .01);
+	EXPECT_NEAR(27.941, corner.y, .01);
+	EXPECT_TRUE(same(Transform{{1.5, 0, 10, 0, 2, 20, 0, 0, 1}}, Projection{{10, 20}, {50, 60}, 0, 0, 0, 1.5, 2}.ToTransform(312.5, -20)));
+
+	// Tags which aren't the same can have the same effect
+	for (double top : {0., -40.}) {
+		for (double x : {-70., 0., 35., 120.}) {
+			for (double y : {-50., 0., 10.}) {
+				for (double z : {-160., 0., 45.}) {
+					Projection original{{300, 200}, {280, 230}, x, y, z, 1.3, .7, .2, .1};
+					auto transform = original.ToTransform(312.5, top);
+					auto found = Projection::FromTransform(transform, 312.5, top);
+					ASSERT_TRUE(found);
+					EXPECT_EQ(0, found->shear_y);
+					EXPECT_LE(std::abs(found->rotation_x), 90);
+					EXPECT_TRUE(same(transform, found->ToTransform(312.5, top))) << x << ' ' << y << ' ' << z;
+				}
+			}
+		}
+	}
+
+	auto flat = Projection::FromTransform(Transform::Similarity(2, .5, {40, 50}), 312.5, -30);
+	ASSERT_TRUE(flat);
+	EXPECT_NEAR(40, flat->position.x, 1e-9);
+	EXPECT_NEAR(0, flat->rotation_x, 1e-9);
+	EXPECT_NEAR(0, flat->rotation_y, 1e-9);
+	EXPECT_NEAR(-.5 * 180 / std::numbers::pi, flat->rotation_z, 1e-9);
+	EXPECT_NEAR(2, flat->scale_x, 1e-9);
+	EXPECT_NEAR(0, flat->shear_x, 1e-9);
 }
