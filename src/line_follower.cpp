@@ -584,4 +584,13 @@ Result Follow(agi::Context *c, AssDialogue const& line, Motion const& motion, Op
 	return result;
 }
 
+std::string Place(agi::Context *c, AssDialogue const& line, Transform const& transform) {
+	// No line starts before the first frame, so this gives what it starts with
+	Motion motion;
+	motion.transforms.emplace(0, transform);
+	Options options{.move_clip = false};
+	Point position;
+	return Follower(c, line, motion, options).Text(0, 0, position);
+}
+
 }

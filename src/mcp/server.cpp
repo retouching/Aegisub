@@ -56,6 +56,7 @@ ToolMap const& Functions() {
 		AddEditTools(tools);
 		AddFileTools(tools);
 		AddOptionTools(tools);
+		AddPerspectiveTools(tools);
 		AddReadTools(tools);
 		AddStyleTools(tools);
 		AddTextTools(tools);

@@ -65,4 +65,9 @@ struct Result {
 /// possible, but usually one per frame.
 Result Follow(agi::Context *c, AssDialogue const& line, Motion const& motion, Options const& options);
 
+/// Get the text which a line needs to look as if the picture had changed. What
+/// moves or changes its shape stays as it is when the line starts.
+/// @param transform How the picture changes, in pixels of the video
+std::string Place(agi::Context *c, AssDialogue const& line, agi::motion::Transform const& transform);
+
 }

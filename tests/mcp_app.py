@@ -628,6 +628,77 @@ def test_draw(env):
     assert near(bounds(shape, 15), [0, 100, 100, 140]), bounds(shape, 15)
 
 
+def test_perspective(env):
+    _, call = env.start(env.write("perspective.ass", SCRIPT), write_video(env.directory / "perspective.y4m"))
+    wait_until(lambda: call("get_status")["video"])
+    corners = [(200, 100), (420, 140), (400, 250), (220, 280)]
+    points = [value for corner in corners for value in corner]
+
+    def add(*texts, **fields):
+        return call("add_lines", lines=[{"first_frame": 0, "last_frame": 9, "style": "Sign", "text": text, **fields} for text in texts])["ids"]
+
+    def bounds(id):
+        line = call("get_rendered_bounds", ids=[id], frame=3)["lines"][0]
+        return [line[side] for side in ("left", "top", "right", "bottom")]
+
+    def near(actual, expected, tolerance):
+        return all(abs(a - b) <= tolerance for a, b in zip(actual, expected, strict=True))
+
+    def text(id):
+        return call("list_lines", ids=[id])["lines"][0]["text"]
+
+    # A rectangle covers the surface exactly, whatever the line had before
+    for before in ("", "\\an3\\frz40\\fry20\\fax1\\org(5,6)", "\\an7\\fscx300\\fscy20\\pos(500,300)"):
+        shape, = add("{" + before + "\\1c&H00FF00&\\p1}m 0 0 l 50 0 50 20 0 20")
+        call("set_perspective", ids=[shape], points=points, fit="stretch")
+        # Points on the diagonals, close to the corners
+        center = [sum(corner[i] for corner in corners) / 4 for i in range(2)]
+        inside, outside = ([{axis: center[i] + (corner[i] - center[i]) * ratio for i, axis in enumerate("xy")} for corner in corners] for ratio in (.95, 1.05))
+        colors = [color["hex"] == "#00FF00" for color in call("pick_colors", frame=3, points=inside + outside)["colors"]]
+        assert colors == [True] * 4 + [False] * 4, (text(shape), colors)
+        assert call("undo") and call("undo")
+
+    # So does text
+    sign, large = add("HHHH", "H" * 30)
+    call("set_perspective", ids=[sign, large], points=points, fit="stretch")
+    assert near(bounds(sign), [202, 100, 420, 278], 5), (bounds(sign), text(sign))
+    assert near(bounds(large), [202, 100, 420, 278], 5), (bounds(large), text(large))
+    assert call("undo") and text(sign) == "HHHH" and text(large) == "H" * 30
+
+    # On a surface seen from the front, the proportions of the text stay
+    flat = [100, 100, 500, 100, 500, 200, 100, 200]
+    original = bounds(sign)
+    ratio = (original[2] - original[0]) / (original[3] - original[1])
+    call("set_perspective", ids=[sign], points=flat)
+    left, top, right, bottom = bounds(sign)
+    assert near([top, bottom], [100, 200], 4) and near([(left + right) / 2, (right - left) / (bottom - top)], [300, ratio], ratio / 10 + 1), bounds(sign)
+    assert not any(tag in text(sign) for tag in ("\\frx", "\\fry", "\\frz", "\\fax", "\\org")), text(sign)
+    call("set_perspective", ids=[sign], points=flat, size=50)
+    assert near(bounds(sign)[1::2], [125, 175], 4), bounds(sign)
+    # Doing it again changes nothing
+    before = bounds(sign)
+    call("set_perspective", ids=[sign], points=flat, fit="keep")
+    assert near(bounds(sign), before, 2), (before, bounds(sign))
+    # If it is twice as wide as it looks, then the text has to be half as wide
+    call("set_perspective", ids=[sign], points=flat, aspect_ratio=8, fit="keep")
+    assert near([bounds(sign)[2] - bounds(sign)[0]], [(before[2] - before[0]) / 2], 3), (before, bounds(sign))
+
+    # Layers stay together
+    top, back = add("{\\an7\\pos(9,9)}AB", "{\\an7\\pos(9,9)\\bord4\\blur2}AB")
+    call("set_perspective", ids=[back, top], points=points)
+    a, b = (text(id)[text(id).index("\\pos"):].split("\\bord")[0].split("\\an7")[0] for id in (top, back))
+    assert a == b, (a, b)
+
+    # What can't be done
+    moving, empty = add("{\\move(1,2,3,4)\\fad(50,50)}AB", "{\\b1}")
+    result = call("set_perspective", ids=[moving], points=points)
+    assert "\\move" in result["notes"][0] and "\\move" not in result["lines"][0]["text"], result
+    assert "nothing to show" in fails(call, "set_perspective", ids=[sign, empty], points=points)
+    assert "clockwise" in fails(call, "set_perspective", ids=[sign], points=points[2:4] + points[:2] + points[6:] + points[4:6])
+    assert "clockwise" in fails(call, "set_perspective", ids=[sign], points=[0, 0, 50, 0, 100, 0, 0, 100])
+    assert "too large" in fails(call, "set_perspective", ids=[large], fit="keep", points=[200, 100, 300, 140, 300, 160, 200, 250])
+
+
 class Screen:
     """The screen and mouse of the virtual display, on Linux"""
 

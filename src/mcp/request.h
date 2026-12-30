@@ -129,6 +129,7 @@ void AddDrawTools(ToolMap& tools);
 void AddEditTools(ToolMap& tools);
 void AddFileTools(ToolMap& tools);
 void AddOptionTools(ToolMap& tools);
+void AddPerspectiveTools(ToolMap& tools);
 void AddReadTools(ToolMap& tools);
 void AddStyleTools(ToolMap& tools);
 void AddTextTools(ToolMap& tools);

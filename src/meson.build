@@ -114,6 +114,7 @@ aegisub_src = files(
     'mcp/tools_edit.cpp',
     'mcp/tools_files.cpp',
     'mcp/tools_options.cpp',
+    'mcp/tools_perspective.cpp',
     'mcp/tools_read.cpp',
     'mcp/tools_styles.cpp',
     'mcp/tools_text.cpp',

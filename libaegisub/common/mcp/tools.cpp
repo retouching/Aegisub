@@ -589,6 +589,21 @@ std::vector<Tool> MakeTools() {
 		})",
 		{"ids", "x", "y"}));
 
+	tools.push_back(AppTool(Reversible, "set_perspective",
+		"Lay lines flat on a surface of the video, such as a sign seen from the side: finds the \\pos, \\org, \\frx, \\fry, "
+		"\\frz, \\fax, \\fscx and \\fscy which do it, and replaces those the lines have. Find the corners with view_frame and its "
+		"region argument first, and look at the result afterwards. Layers of the same text stay on top of each other. "
+		"If the surface moves, then use track_region with the perspective model and apply_track. Needs an open video.",
+		R"({
+			"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 100, "description": "IDs of the lines, with text or drawings"},
+			"points": {"type": "array", "items": {"type": "number"}, "minItems": 8, "maxItems": 8, "description": "Corners of the surface: x1, y1, x2, y2..., clockwise from the one where the top left corner of the text goes, in the script's coordinates"},
+			"fit": {"type": "string", "enum": ["inside", "stretch", "keep"], "description": "How large to make each line. inside, the default, makes it as large as possible without changing its proportions. stretch fills the surface. keep only changes the perspective, for a text which already has the right size"},
+			"size": {"type": "number", "minimum": 1, "maximum": 1000, "description": "Percentage of that size, 100 by default. Use less to leave a margin around the text"},
+			"aspect_ratio": {"type": "number", "minimum": 0.01, "maximum": 100, "description": "Width of the surface divided by its height, as seen from the front. By default, guessed from the lengths of its sides, which is wrong if it is seen at a sharp angle"},
+			)" EXPECTED_REVISION R"(
+		})",
+		{"ids", "points"}));
+
 	tools.push_back(AppTool(Reversible, "set_clip",
 		"Only show the part of lines which is inside some shapes, or outside of them, for instance to put a sign behind "
 		"someone. Replaces the clip they have. Look at the result with view_frame. The user can then adjust it with the "
