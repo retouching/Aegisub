@@ -432,11 +432,13 @@ void Assistants(wxTreebook *book, Preferences *parent) {
 
 	wxFileName program(wxStandardPaths::Get().GetExecutablePath());
 	program.SetName("aegisub-mcp");
-	auto command = " mcp add aegisub -- \"" + program.GetFullPath() + "\"\n";
+	auto server_command = "aegisub -- \"" + program.GetFullPath() + "\"\n";
+	// Claude Code only adds servers to the current directory by default
+	auto commands_text = "claude mcp add --scope user " + server_command + "codex mcp add " + server_command;
 
 	auto box = connection->GetStaticBox();
 	connection->Add(new wxStaticText(box, wxID_ANY, _("Run the command of your assistant once in a terminal:")), 0, wxALL, 5);
-	auto commands = new wxTextCtrl(box, wxID_ANY, "claude" + command + "codex" + command, wxDefaultPosition,
+	auto commands = new wxTextCtrl(box, wxID_ANY, commands_text, wxDefaultPosition,
 		p->FromDIP(wxSize(400, 70)), wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
 	connection->Add(commands, 0, wxEXPAND | wxALL, 5);
 
