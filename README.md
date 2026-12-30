@@ -1,6 +1,8 @@
-# Aegisub
+# Aegisub Sakiko Edition
 
-For binaries and general information [see the homepage](http://aegisub.org).
+This is a custom edition of Aegisub.
+
+For the official binaries and general information [see the homepage](http://aegisub.org).
 
 The bug tracker can be found at https://github.com/TypesettingTools/Aegisub/issues.
 

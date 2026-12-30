@@ -36,6 +36,8 @@
 
 #include <array>
 
+/// Name of this edition of Aegisub, as shown to the user
+const char *GetAegisubEditionName();
 /// Version string appended in title bar of main window (quick identification of all elements of a build)
 const char *GetAegisubLongVersionString();
 /// Version string used in About box, looks nicer

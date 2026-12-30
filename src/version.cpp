@@ -47,6 +47,10 @@
 	#define BUILD_CREDIT_SUFFIX ""
 #endif
 
+const char *GetAegisubEditionName() {
+	return "Aegisub Sakiko Edition";
+}
+
 const char *GetAegisubLongVersionString() {
 	return BUILD_GIT_VERSION_STRING BUILD_CREDIT_SUFFIX DEBUG_SUFFIX;
 }
