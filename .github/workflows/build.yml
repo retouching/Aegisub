@@ -94,37 +94,61 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: Aegisub Sakiko Edition - Windows installer
-          path: build/Aegisub-*-x64.exe
+          path: build/Aegisub.Sakiko.Edition.*.exe
+          archive: false # the name of the file is kept
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v7
         with:
-          name: Aegisub Sakiko Edition - Windows portable
-          path: build/Aegisub-*-portable.zip
+          path: build/Aegisub.Sakiko.Edition.*.zip
+          archive: false
           if-no-files-found: error
 
   linux:
-    name: Linux x64 (Fedora 45)
+    name: Linux x64 (${{ matrix.package }}, ${{ matrix.distribution }})
     if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
-    container: registry.fedoraproject.org/fedora:45
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: rpm
+            distribution: Fedora 45
+            image: registry.fedoraproject.org/fedora:45
+            dependencies: |
+              dnf -y install --setopt=install_weak_deps=False \
+                gcc-c++ git meson ninja-build cmake gettext-devel intltool rpm-build \
+                alsa-lib-devel boost-devel ffms2-devel fftw-devel fontconfig-devel \
+                gmock-devel gtest-devel hunspell-devel libass-devel libicu-devel \
+                libportal-gtk3-devel mesa-libGL-devel openal-soft-devel \
+                pulseaudio-libs-devel uchardet-devel wxGTK-devel zlib-ng-compat-devel \
+                compat-lua compat-lua-devel luarocks unzip \
+                dejavu-sans-fonts mesa-dri-drivers xorg-x11-server-Xvfb
+              # For the automation tests. LuaJIT is Lua 5.1 to luarocks.
+              luarocks --lua-version=5.1 install busted
+            install: dnf -y install
+          - package: deb
+            distribution: Ubuntu 24.04
+            image: ubuntu:24.04
+            dependencies: |
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get -y install --no-install-recommends \
+                g++ git meson ninja-build cmake pkg-config gettext intltool dpkg-dev file \
+                libasound2-dev libboost-chrono-dev libboost-locale-dev libboost-regex-dev \
+                libboost-system-dev libboost-thread-dev libffms2-dev libfftw3-dev \
+                libfontconfig1-dev libgl1-mesa-dev libgmock-dev libgtest-dev libhunspell-dev \
+                libass-dev libicu-dev libopenal-dev libportal-gtk3-dev libpulse-dev \
+                libuchardet-dev libwxgtk3.2-dev zlib1g-dev \
+                lua-busted unzip ca-certificates fonts-dejavu-core libgl1-mesa-dri xvfb
+            install: apt-get -y install
     defaults:
       run:
         shell: bash
     steps:
       - name: Install the dependencies
-        run: |
-          dnf -y install --setopt=install_weak_deps=False \
-            gcc-c++ git meson ninja-build cmake gettext-devel intltool rpm-build \
-            alsa-lib-devel boost-devel ffms2-devel fftw-devel fontconfig-devel \
-            gmock-devel gtest-devel hunspell-devel libass-devel libicu-devel \
-            libportal-gtk3-devel mesa-libGL-devel openal-soft-devel \
-            pulseaudio-libs-devel uchardet-devel wxGTK-devel zlib-ng-compat-devel \
-            compat-lua compat-lua-devel luarocks unzip \
-            dejavu-sans-fonts mesa-dri-drivers xorg-x11-server-Xvfb
-          # For the automation tests. LuaJIT is Lua 5.1 to luarocks.
-          luarocks --lua-version=5.1 install busted
+        run: ${{ matrix.dependencies }}
 
       - uses: actions/checkout@v7
         with:
@@ -148,12 +172,11 @@ jobs:
 
       - name: Package
         run: |
-          rpmbuild -bb packages/rpm/aegisub-sakiko.spec \
-            --define "builddir_meson $PWD/build" --define "_sourcedir $PWD" --define "_rpmdir $PWD/build/rpm"
-          dnf -y install build/rpm/x86_64/aegisub-sakiko-*.rpm
+          meson compile -C build linux-${{ matrix.package }}
+          ${{ matrix.install }} ./build/Aegisub.Sakiko.Edition.*.${{ matrix.package }}
 
       - uses: actions/upload-artifact@v7
         with:
-          name: Aegisub Sakiko Edition - Fedora 45
-          path: build/rpm/x86_64/aegisub-sakiko-*.rpm
+          path: build/Aegisub.Sakiko.Edition.*.${{ matrix.package }}
+          archive: false # the name of the file is kept
           if-no-files-found: error
