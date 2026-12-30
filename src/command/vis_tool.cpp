@@ -20,12 +20,14 @@
 #include "../libresrc/libresrc.h"
 #include "../project.h"
 #include "../video_display.h"
+#include "../track_controller.h"
 #include "../visual_tool_clip.h"
 #include "../visual_tool_cross.h"
 #include "../visual_tool_drag.h"
 #include "../visual_tool_rotatexy.h"
 #include "../visual_tool_rotatez.h"
 #include "../visual_tool_scale.h"
+#include "../visual_tool_track.h"
 #include "../visual_tool_vector_clip.h"
 
 
@@ -123,8 +125,19 @@ namespace {
 		STR_HELP("Clip subtitles to a vectorial area")
 	};
 
-	// Vector clip tools
+	struct visual_mode_track final : public visual_tool_command<VisualToolTrack> {
+		CMD_NAME("video/tool/track")
+		CMD_ICON(visual_track)
+		STR_MENU("Tracking")
+		STR_DISP("Tracking")
+		STR_HELP("Show what is followed in the video, and move it where it is wrong")
 
+		bool Validate(const agi::Context *c) override {
+			return c->trackController->Shown();
+		}
+	};
+
+	// Vector clip tools
 	struct visual_mode_vclip_drag final : public visual_tool_vclip_command<VCLIP_DRAG> {
 		CMD_NAME("video/tool/vclip/drag")
 		CMD_ICON(visual_vector_clip_drag)
@@ -193,6 +206,7 @@ namespace cmd {
 		reg(std::make_unique<visual_mode_scale>());
 		reg(std::make_unique<visual_mode_clip>());
 		reg(std::make_unique<visual_mode_vector_clip>());
+		reg(std::make_unique<visual_mode_track>());
 
 		reg(std::make_unique<visual_mode_vclip_drag>());
 		reg(std::make_unique<visual_mode_vclip_line>());

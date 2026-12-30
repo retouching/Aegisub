@@ -86,8 +86,8 @@ Object& FindTrack(Request const& request) {
 
 /// Check that the video is still the one which was tracked
 void CheckVideo(agi::Context *c, Object const& object) {
-	auto& video = Video(c);
-	if (c->project->VideoName() != object.video || video.GetWidth() != object.video_width || video.GetHeight() != object.video_height)
+	Video(c);
+	if (!c->trackController->IsForCurrentVideo(object))
 		throw ToolError("This was tracked in another video, which has to be opened first.");
 }
 
@@ -135,11 +135,6 @@ std::string Ranges(std::vector<int> const& numbers, int limit = 20) {
 	return ranges;
 }
 
-/// Is a frame worth a look?
-bool IsWeak(Track::Position const& position) {
-	return position.source == Track::Source::Guessed || (position.source == Track::Source::Measured && position.confidence < .75);
-}
-
 /// Tell what a track is and how it went
 json::Object Summary(Object const& object, std::vector<Positions> const& all) {
 	json::Object ret;
@@ -181,7 +176,7 @@ json::Object Summary(Object const& object, std::vector<Positions> const& all) {
 	std::set<int> weak;
 	for (auto const& each : all) {
 		for (auto const& [frame, position] : each) {
-			if (IsWeak(position)) weak.insert(frame);
+			if (position.IsWeak()) weak.insert(frame);
 		}
 	}
 	if (region) {
@@ -435,7 +430,7 @@ void DrawOutline(agi::Image& image, Object const& object, std::vector<Positions>
 	};
 	auto color = [](Track::Position const& position) -> agi::Rgb {
 		if (position.source == Track::Source::Guessed) return {255, 40, 40};
-		if (IsWeak(position)) return {255, 220, 0};
+		if (position.IsWeak()) return {255, 220, 0};
 		return {0, 255, 80};
 	};
 
@@ -482,7 +477,7 @@ void ViewTrack(std::shared_ptr<Request> const& request) {
 		std::vector<std::pair<double, int>> weak;
 		for (auto const& each : all) {
 			for (auto const& [frame, position] : each) {
-				if (IsWeak(position)) weak.emplace_back(position.confidence, frame);
+				if (position.IsWeak()) weak.emplace_back(position.confidence, frame);
 			}
 		}
 		std::ranges::sort(weak);
@@ -578,7 +573,6 @@ void CorrectTrack(std::shared_ptr<Request> const& request) {
 	auto c = request->c;
 	auto& object = FindTrack(*request);
 	CheckVideo(c, object);
-	if (object.Running()) throw ToolError("This is still being tracked. Use get_track to wait for it.");
 	int frame = CheckFrame(c, *request->Get<int>("frame"));
 	if (frame < object.settings.first_frame || frame > object.settings.last_frame)
 		throw ToolError(agi::format("Frame %d isn't within those to look at, %d to %d.", frame, object.settings.first_frame, object.settings.last_frame));

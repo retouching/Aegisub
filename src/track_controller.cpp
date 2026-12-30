@@ -40,8 +40,6 @@ struct TrackController::Run {
 	int id;
 	int anchor;
 	int direction;
-	/// Number of frames after the one of the anchor
-	int count;
 	Settings settings;
 	std::vector<Transform> start;
 
@@ -51,6 +49,8 @@ struct TrackController::Run {
 	// These are only for the main thread
 	/// Null once the controller is gone or has given up
 	TrackController *controller = nullptr;
+	/// Number of frames after the one of the anchor
+	int count;
 	/// Frames which were asked, and which were looked at
 	int requested = 0, processed = 0;
 	/// How many frames to get in advance. Going backwards, they are in
@@ -252,6 +252,7 @@ int TrackController::Track(Settings settings) {
 void TrackController::Correct(int id, int frame, std::vector<Transform> transforms) {
 	auto& object = objects.at(id);
 	object.error.clear();
+	StopBefore(id, frame);
 	int first = object.settings.first_frame, last = object.settings.last_frame;
 	for (size_t i = 0; i < object.tracks.size(); ++i) {
 		auto& anchors = object.tracks[i].anchors;
@@ -356,6 +357,26 @@ void TrackController::Stop(int id) {
 	if (current && current->id == id) End();
 }
 
+/// Don't follow an object further than a frame, as it is known where it is there
+void TrackController::StopBefore(int id, int frame) {
+	auto& object = objects.at(id);
+	auto shorten = [&](Run& run) {
+		int distance = (frame - run.anchor) * run.direction;
+		if (run.id != id || distance < 0 || distance > run.count) return false;
+		// What was found from this very frame is replaced
+		object.total -= run.count + 1 - distance;
+		object.done -= std::max(0, run.processed - distance);
+		run.count = distance - 1;
+		return run.processed >= distance;
+	};
+	std::erase_if(waiting, [&](auto const& run) { return shorten(*run); });
+	if (current && shorten(*current)) {
+		current->stopped = true;
+		current->controller = nullptr;
+		current.reset();
+	}
+}
+
 TrackController::Object *TrackController::Find(int id) {
 	auto it = objects.find(id);
 	return it == objects.end() ? nullptr : &it->second;
@@ -406,4 +427,21 @@ void TrackController::Delete(int id) {
 	Stop(id);
 	objects.erase(id);
 	Changed(id);
+}
+
+bool TrackController::IsForCurrentVideo(Object const& object) const {
+	auto provider = c->project->VideoProvider();
+	return provider && c->project->VideoName() == object.video
+		&& provider->GetWidth() == object.video_width && provider->GetHeight() == object.video_height;
+}
+
+void TrackController::Show(int id) {
+	shown = id;
+	AnnounceChanged(id);
+}
+
+TrackController::Object *TrackController::Shown() {
+	auto object = Find(shown);
+	if (!object && !objects.empty()) object = &objects.rbegin()->second;
+	return object && IsForCurrentVideo(*object) ? object : nullptr;
 }

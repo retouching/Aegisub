@@ -170,6 +170,9 @@ struct Track {
 		Source source = Source::Measured;
 		/// See RegionTracker::Match
 		double confidence = 1, visible = 1, error = 0;
+
+		/// Is it worth a look, as it may be wrong?
+		bool IsWeak() const { return source == Source::Guessed || (source == Source::Measured && confidence < .75); }
 	};
 
 	/// What was found from a frame on, in one direction

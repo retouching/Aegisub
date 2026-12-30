@@ -96,6 +96,9 @@ private:
 
 	std::map<int, std::vector<int>> copies;
 
+	/// Which one to show in the video display, 0 for the last one
+	int shown = 0;
+
 	std::shared_ptr<Run> current;
 	std::deque<std::shared_ptr<Run>> waiting;
 	agi::signal::Connection video_connection;
@@ -113,6 +116,7 @@ private:
 	void OnVideoChanged();
 	void Changed(int id);
 	void Stop(int id);
+	void StopBefore(int id, int frame);
 
 public:
 	TrackController(agi::Context *c);
@@ -139,6 +143,14 @@ public:
 	/// Lines which were made from others to follow something, by ID
 	std::map<int, std::vector<int>>& Copies() { return copies; }
 	void Delete(int id);
+
+	/// Was this followed in the video which is open?
+	bool IsForCurrentVideo(Object const& object) const;
+
+	/// Choose which object the video display shows
+	void Show(int id);
+	/// Get the object to show, or nullptr if there isn't one for this video
+	Object *Shown();
 
 	DEFINE_SIGNAL_ADDERS(AnnounceChanged, AddChangeListener)
 };
