@@ -149,6 +149,7 @@ aegisub_src = files(
     'toggle_bitmap.cpp',
     'toolbar.cpp',
     'tooltip_binding.cpp',
+    'track_controller.cpp',
     'utils.cpp',
     'validators.cpp',
     'vector2d.cpp',

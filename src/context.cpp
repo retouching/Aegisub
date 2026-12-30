@@ -27,6 +27,7 @@
 #include "selection_controller.h"
 #include "subs_controller.h"
 #include "text_selection_controller.h"
+#include "track_controller.h"
 #include "video_controller.h"
 
 #include <libaegisub/path.h>
@@ -41,6 +42,7 @@ Context::Context()
 , selectionController(std::make_unique<SelectionController>(this))
 , videoController(std::make_unique<VideoController>(this))
 , audioController(std::make_unique<AudioController>(this))
+, trackController(std::make_unique<TrackController>(this))
 , initialLineState(std::make_unique<InitialLineState>(this))
 , search(std::make_unique<SearchReplaceEngine>(this))
 , path(std::make_unique<Path>(*config::path))
