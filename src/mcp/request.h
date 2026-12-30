@@ -34,7 +34,7 @@
 #include <vector>
 
 class AssDialogue;
-namespace agi { struct Context; }
+namespace agi { class Image; struct Context; }
 
 namespace mcp {
 
@@ -70,6 +70,8 @@ public:
 
 	/// End the call. Does nothing if it has already ended.
 	void Finish(json::Object result);
+	/// End the call from another thread
+	static void FinishAsync(std::shared_ptr<Request> request, json::Object result);
 	/// End the call with an error for the model
 	void Fail(std::string message);
 
@@ -88,6 +90,10 @@ ToolFunction Immediate(json::Object (*function)(Request&));
 /// Build a result from JSON data
 json::Object JsonResult(json::Object const& data);
 
+/// Add an image to a result. Can be called from any thread.
+void AddImage(json::Object& result, agi::Image const& image);
+
 void AddReadTools(ToolMap& tools);
+void AddViewTools(ToolMap& tools);
 
 }

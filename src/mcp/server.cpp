@@ -46,6 +46,7 @@ ToolMap const& Functions() {
 	static const auto functions = [] {
 		ToolMap tools;
 		AddReadTools(tools);
+		AddViewTools(tools);
 		for (auto const& tool : agi::mcp::Tools()) {
 			if (!tool.bridge && !tools.contains(tool.name))
 				LOG_E("mcp") << "The tool " << tool.name << " isn't implemented";

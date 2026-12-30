@@ -102,6 +102,7 @@ aegisub_src = files(
     'mcp/request.cpp',
     'mcp/server.cpp',
     'mcp/tools_read.cpp',
+    'mcp/tools_view.cpp',
     'menu.cpp',
     'mkv_wrap.cpp',
     'pen.cpp',

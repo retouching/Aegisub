@@ -24,10 +24,14 @@
 #include "../ass_file.h"
 #include "../include/aegisub/context.h"
 
+#include <libaegisub/dispatch.h>
 #include <libaegisub/format.h>
+#include <libaegisub/image.h>
 #include <libaegisub/json.h>
 
 #include <unordered_map>
+#include <wx/image.h>
+#include <wx/mstream.h>
 
 namespace mcp {
 
@@ -62,6 +66,13 @@ void Request::Finish(json::Object result) {
 	callback();
 }
 
+void Request::FinishAsync(std::shared_ptr<Request> request, json::Object result) {
+	// std::function needs functions which can be copied, unlike JSON values
+	agi::dispatch::Main().Async([request = std::move(request), result = std::make_shared<json::Object>(std::move(result))] {
+		request->Finish(std::move(*result));
+	});
+}
+
 void Request::Fail(std::string message) {
 	Finish(agi::mcp::TextResult(std::move(message), true));
 }
@@ -84,6 +95,23 @@ std::vector<AssDialogue *> Request::FindLines(std::vector<int> const& ids) const
 
 ToolFunction Immediate(json::Object (*function)(Request&)) {
 	return [=](std::shared_ptr<Request> const& request) { request->Finish(function(*request)); };
+}
+
+void AddImage(json::Object& result, agi::Image const& image) {
+	wxImage picture(image.Width(), image.Height(), const_cast<unsigned char *>(image.Data()), true);
+	picture.SetOption(wxIMAGE_OPTION_QUALITY, 90);
+	wxMemoryOutputStream stream;
+	if (!wxJPEGHandler().SaveFile(&picture, stream, false))
+		throw agi::InternalError("Could not encode the image");
+
+	std::vector<uint8_t> data(stream.GetSize());
+	stream.CopyTo(data.data(), data.size());
+
+	json::Object block;
+	block["type"] = "image";
+	block["mimeType"] = "image/jpeg";
+	block["data"] = agi::Base64(data);
+	static_cast<json::Array&>(result["content"]).push_back(std::move(block));
 }
 
 json::Object JsonResult(json::Object const& data) {

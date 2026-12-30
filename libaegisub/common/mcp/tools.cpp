@@ -30,6 +30,18 @@ using json_util::Type;
 
 constexpr bool ReadOnly = true;
 
+#define REGION R"({
+	"type": "object",
+	"description": "Only the part of the picture within this rectangle, in the script's coordinates. Small regions are enlarged",
+	"properties": {
+		"x": {"type": "number", "description": "Left side"},
+		"y": {"type": "number", "description": "Top side"},
+		"width": {"type": "number", "minimum": 1, "description": "Width"},
+		"height": {"type": "number", "minimum": 1, "description": "Height"}
+	},
+	"required": ["x", "y", "width", "height"]
+})"
+
 /// A tool implemented by Aegisub
 Tool AppTool(bool read_only, const char *name, const char *description, const char *properties, std::vector<std::string> required = {}) {
 	json::Object schema;
@@ -111,6 +123,71 @@ std::vector<Tool> MakeTools() {
 			"active": {"type": "integer", "description": "ID of the line to open in the edit box, the first one by default"}
 		})",
 		{"ids"}));
+
+	tools.push_back(AppTool(ReadOnly, "view_frame",
+		"See a frame of the video, as Aegisub renders it with the subtitles. All positions, here and in the other tools, are "
+		"in the script's coordinates (PlayRes), as in \\pos, and not in pixels of the image: the result tells which "
+		"part of the script's coordinates the image shows. Use grid to read positions off the image, and region to "
+		"enlarge a detail before giving an exact position. What the user sees in the window doesn't change.",
+		R"({
+			"frame": {"type": "integer", "description": "Frame number, starting at 0. The frame shown in the window by default"},
+			"time_ms": {"type": "integer", "description": "Time of the frame, instead of its number"},
+			"show": {"type": "string", "enum": ["all", "video", "subtitles"], "description": "Only the video, or only the subtitles on a gray background. Both by default"},
+			"region": )" REGION R"(,
+			"grid": {"type": "boolean", "description": "Draw a grid labeled with the script's coordinates"},
+			"max_size": {"type": "integer", "minimum": 64, "maximum": 2048, "description": "Longest side of the image in pixels, 1280 by default"}
+		})"));
+
+	tools.push_back(AppTool(ReadOnly, "view_contact_sheet",
+		"See several frames of the video in one image, evenly spread over a range. Each is labeled with its frame number. "
+		"Good to find out when something appears, how it moves or where the scene changes.",
+		R"({
+			"from_frame": {"type": "integer", "description": "First frame"},
+			"from_ms": {"type": "integer", "description": "Time of the first frame, instead of its number"},
+			"to_frame": {"type": "integer", "description": "Last frame"},
+			"to_ms": {"type": "integer", "description": "Time of the last frame, instead of its number"},
+			"count": {"type": "integer", "minimum": 1, "maximum": 36, "description": "How many frames to show, 9 by default"},
+			"show": {"type": "string", "enum": ["all", "video", "subtitles"], "description": "Only the video, or only the subtitles on a gray background. Both by default"},
+			"region": )" REGION R"(,
+			"max_size": {"type": "integer", "minimum": 256, "maximum": 2048, "description": "Width of the image in pixels, 1568 by default"}
+		})"));
+
+	tools.push_back(AppTool(ReadOnly, "get_rendered_bounds",
+		"Measure where lines appear on the video, with their borders and shadows, in the script's coordinates. Each line "
+		"is rendered on its own: when several lines would overlap, Aegisub moves those without \\pos out of the way, "
+		"which this doesn't take into account.",
+		R"({
+			"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 100, "description": "IDs of the lines"},
+			"frame": {"type": "integer", "description": "Frame to measure them on. By default, the one in the middle of each line"},
+			"time_ms": {"type": "integer", "description": "Time of the frame, instead of its number"}
+		})",
+		{"ids"}));
+
+	tools.push_back(AppTool(ReadOnly, "pick_colors",
+		"Get the exact colors of a frame at some positions, for instance to match those of a sign. Colors are &HBBGGRR&, "
+		"as in \\c.",
+		R"({
+			"points": {"type": "array", "minItems": 1, "maxItems": 100, "description": "Where to look, in the script's coordinates", "items": {
+				"type": "object",
+				"properties": {
+					"x": {"type": "number", "description": "Horizontal position"},
+					"y": {"type": "number", "description": "Vertical position"}
+				},
+				"required": ["x", "y"]
+			}},
+			"radius": {"type": "integer", "minimum": 0, "maximum": 50, "description": "Average the pixels up to this far from each point, 0 by default"},
+			"frame": {"type": "integer", "description": "Frame number, starting at 0. The frame shown in the window by default"},
+			"time_ms": {"type": "integer", "description": "Time of the frame, instead of its number"},
+			"show": {"type": "string", "enum": ["all", "video", "subtitles"], "description": "Only the video, or only the subtitles on a gray background. Both by default"}
+		})",
+		{"points"}));
+
+	tools.push_back(AppTool(!ReadOnly, "seek_video",
+		"Show a frame of the video to the user in the window. To look at a frame yourself, use view_frame.",
+		R"({
+			"frame": {"type": "integer", "description": "Frame number, starting at 0"},
+			"time_ms": {"type": "integer", "description": "Time of the frame, instead of its number"}
+		})"));
 
 	return tools;
 }

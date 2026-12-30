@@ -5,6 +5,7 @@ Usage: mcp_app.py path/to/aegisub path/to/aegisub-mcp [test...]
 On Linux it runs in Xvfb, so that no window appears.
 """
 
+import base64
 import json
 import os
 import pathlib
@@ -121,6 +122,8 @@ class Environment:
         (user / "config.json").write_text(json.dumps({
             "App": {"First Start": False, "Language": "en_US", "Auto": {"Check For Updates": False, "Load Linked Files": 0}},
             "MCP": {"Enabled": True},
+            # The dialogs these would open when a video is opened
+            "Video": {"No LayoutRes in Script": 0, "No YCbCr Matrix in Script": 0, "Untagged Matrix Warning": False},
         }))
         self.env = os.environ | {
             "AEGISUB_DATA_DIR": str(SOURCE),
@@ -176,6 +179,41 @@ class Environment:
             self.xvfb.wait()
 
 
+def write_video(path, width=320, height=180, frames=60):
+    """Make a video of a red square of 20 pixels which moves over a blue
+    background. On frame n, its center is at (40 + 3n, 50 + n)."""
+    # Limited range BT.601
+    blue, red = (41, 240, 110), (81, 90, 240)
+    with open(path, "wb") as file:
+        file.write(f"YUV4MPEG2 W{width} H{height} F25:1 Ip A1:1 C444\n".encode())
+        for frame in range(frames):
+            left, top = 30 + 3 * frame, 40 + frame
+            file.write(b"FRAME\n")
+            for back, square in zip(blue, red):
+                empty = bytes([back]) * width
+                filled = empty[:left] + bytes([square]) * 20 + empty[left + 20:]
+                file.write(empty * top + filled * 20 + empty * (height - top - 20))
+    return path
+
+
+def jpeg_size(data):
+    """Get the width and height of a JPEG image"""
+    assert data[:2] == b"\xff\xd8", data[:10]
+    position = 2
+    while data[position + 1] not in (0xC0, 0xC1, 0xC2):
+        position += 2 + int.from_bytes(data[position + 2:position + 4], "big")
+    return int.from_bytes(data[position + 7:position + 9], "big"), int.from_bytes(data[position + 5:position + 7], "big")
+
+
+def view(call, tool, **arguments):
+    """Get the description of an image, and check that it has the right size"""
+    text, image = call.raw(tool, **arguments)
+    data = base64.b64decode(image["data"], validate=True)
+    if directory := os.environ.get("MCP_TEST_IMAGES"):
+        (pathlib.Path(directory) / f"{tool}-{call.last_id}.jpg").write_bytes(data)
+    return json.loads(text["text"]), jpeg_size(data)
+
+
 def fails(function, *arguments, **named):
     """Call a function which must fail, and get the error"""
     try:
@@ -225,6 +263,53 @@ def test_read(env):
     assert [(style["name"], style["lines"]) for style in styles["styles"]] == [("Default", 2), ("Sign", 1)], styles
     assert styles["used_but_missing"] == ["Missing"] and styles["styles"][1]["primary_color"] == "&H0000FFFF", styles
     assert call("get_script_info")["info"]["Title"] == "Test"
+
+
+def test_view(env):
+    script = env.write("view.ass", SCRIPT)
+    _, call = env.start(script, write_video(env.directory / "video.y4m"))
+
+    for _ in range(100):
+        video = call("get_status")["video"]
+        if video:
+            break
+        time.sleep(0.05)
+    assert video["resolution"] == {"width": 320, "height": 180} and video["frames"] == 60 and video["fps"] == 25, video
+
+    # The script's resolution is twice that of the video
+    info, size = view(call, "view_frame", frame=50, grid=True)
+    assert size == (320, 180) and info["shows"] == {"left": 0, "top": 0, "width": 640, "height": 360}, info
+    assert info["time_ms"] == 2000 and info["units_per_pixel_x"] == 2, info
+    assert view(call, "view_frame", time_ms=2039)[0]["frame"] == 50
+    info, size = view(call, "view_frame", frame=50, region={"x": 300, "y": 170, "width": 60, "height": 30}, grid=True)
+    assert size == (240, 120) and info["shows"] == {"left": 300, "top": 170, "width": 60, "height": 30}, info
+    assert view(call, "view_frame", frame=50, show="subtitles", max_size=100)[1] == (100, 56)
+    assert "from 0 to 59" in fails(call, "view_frame", frame=60)
+    assert "outside" in fails(call, "view_frame", region={"x": 700, "y": 0, "width": 10, "height": 10})
+
+    info, size = view(call, "view_contact_sheet", from_frame=0, to_ms=2360, count=7, show="video")
+    assert [frame["frame"] for frame in info["frames"]] == [0, 10, 20, 30, 39, 49, 59], info
+    assert info["columns"] == 3 and size == (960, 540), (info, size)
+
+    # The square is where it should be, to the pixel
+    for frame in 0, 17, 59:
+        x, y = 2 * (40 + 3 * frame), 2 * (50 + frame)
+        points = [(x, y), (x - 19, y - 19), (x + 19, y + 19), (x - 21, y), (x, y + 21)]
+        colors = call("pick_colors", frame=frame, show="video", points=[{"x": x, "y": y} for x, y in points])["colors"]
+        assert [color["hex"] for color in colors] == ["#FE0000"] * 3 + ["#0000FF"] * 2, (frame, colors)
+    assert call("pick_colors", points=[{"x": 5, "y": 1000}])["colors"][0]["error"]
+
+    lines = call("list_lines", frames=True)["lines"]
+    assert (lines[1]["first_frame"], lines[1]["last_frame"]) == (50, 99), lines[1]
+    sign = call("get_rendered_bounds", ids=[lines[1]["id"], lines[2]["id"]])["lines"]
+    center = (sign[0]["left"] + sign[0]["right"]) / 2, (sign[0]["top"] + sign[0]["bottom"]) / 2
+    assert abs(center[0] - 320) < 4 and abs(center[1] - 180) < 8 and sign[0]["right"] - sign[0]["left"] > 80, sign
+    assert call("get_rendered_bounds", ids=[lines[1]["id"]], frame=0)["lines"][0]["visible"] is False
+
+    assert call("get_status")["video"]["current_frame"] == 0
+    call.text("seek_video", frame=12)
+    assert call("get_status")["video"]["current_frame"] == 12
+    assert view(call, "view_frame")[0]["frame"] == 12
 
 
 def test_all_tools_exist(env):
