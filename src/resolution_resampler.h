@@ -17,6 +17,7 @@
 #pragma once
 
 #include <optional>
+#include <utility>
 
 #include <libaegisub/ycbcr.h>
 
@@ -29,6 +30,9 @@ enum class ResampleARMode {
 	Manual
 };
 
+/// Color matrices to convert from and to
+using MatrixConversion = std::pair<agi::ycbcr::header_colorspace, agi::ycbcr::header_colorspace>;
+
 /// Configuration parameters for a resample
 struct ResampleSettings {
 	int margin[4] = {};  ///< Amount to add to each margin
@@ -37,10 +41,18 @@ struct ResampleSettings {
 	int dest_x = 0;      ///< New X resolution
 	int dest_y = 0;      ///< New Y resolution
 	ResampleARMode ar_mode = ResampleARMode::Stretch;   ///< What to do if the old AR and new AR don't match
-	std::optional<std::pair<agi::ycbcr::header_colorspace, agi::ycbcr::header_colorspace>> matrix_conversion;
+	std::optional<MatrixConversion> matrix_conversion;
 };
+
+/// Get the matrices to convert the colors of a script between, so that they
+/// keep matching a video once the script has the matrix of this video
+/// @return Nothing if they don't have to be converted, or can't be
+std::optional<MatrixConversion> GetMatrixConversion(AssFile const& file, agi::ycbcr::header_colorspace video_matrix);
 
 /// Resample the subtitles in the project
 /// @param file Subtitles to resample
 /// @param settings Resample configuration settings
 void ResampleResolution(AssFile *file, ResampleSettings settings);
+
+/// Same as ResampleResolution, but doesn't commit the changes
+void ResampleWithoutCommit(AssFile *file, ResampleSettings settings);

@@ -244,23 +244,10 @@ DialogResample::DialogResample(agi::Context *c, ResampleSettings &settings)
 	source_matrix->Bind(wxEVT_COMBOBOX, [this](wxCommandEvent&) { OnMatrixChange(); });
 	dest_matrix->Bind(wxEVT_COMBOBOX, [this](wxCommandEvent&) { OnMatrixChange(); });
 
-	// Find out if we want to suggest resampling colors.
-	// If the script matrix is None, we do not know what matrix to resample from, so we don't suggest to resample.
-	// If the video matrix is unspecified or does not correspond to a valid YCbCr Header value, we cannot currently resample to it.
-	// -> FIXME: The latter is not a theoretical reason but only due to the fact that resampling is not currently implemented for any other matrices in ycbcr_conv.h:
-	//    We could in theory have a situation where a script with no YCbCr Header (so effectively TV.601) was authored on a BT.2020 video using color matching,
-	//    and the user now wants to adjust the colors so that they can set the matrix to None instead.
-	// Otherwise, i.e. if e.g. the script has a TV.601 header but the video uses TV.709, we suggest to resample.
-	// (The assumption here being that, just like when resampling PlayRes, the user only uses the resample dialog when the script *currently* looks correct on the current video.)
-	agi::ycbcr::Header video_mat_header(video_mat);
-	if (video_mat_header != script_mat
-			&& video_mat_header.valid()		//< (Not necessary in theory, see FIXME above)
-			&& script_mat.valid()			//< (Should always be true since we use to_effective() above)
-			&& std::holds_alternative<agi::ycbcr::header_colorspace>(video_mat_header)
-			&& std::holds_alternative<agi::ycbcr::header_colorspace>(script_mat)
-	) {
-		source_matrix->SetSelection(MatrixOptionFromHeader(script_mat));
-		dest_matrix->SetSelection(MatrixOptionFromHeader(video_mat_header));
+	// Suggest resampling the colors if they would change otherwise
+	if (auto conversion = video_w ? GetMatrixConversion(*c->ass, video_mat) : std::nullopt) {
+		source_matrix->SetSelection(MatrixOptionFromHeader(agi::ycbcr::Header(conversion->first)));
+		dest_matrix->SetSelection(MatrixOptionFromHeader(agi::ycbcr::Header(conversion->second)));
 	}
 	OnMatrixChange();
 }

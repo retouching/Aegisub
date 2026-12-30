@@ -59,6 +59,12 @@ void AssTransformFramerateFilter::ProcessSubs(AssFile *subs, wxWindow *) {
 	TransformFrameRate(subs);
 }
 
+void AssTransformFramerateFilter::Convert(AssFile *subs, agi::vfr::Framerate from, agi::vfr::Framerate to) {
+	Output = std::move(from);
+	Input = std::move(to);
+	TransformFrameRate(subs);
+}
+
 wxWindow *AssTransformFramerateFilter::GetConfigDialogWindow(wxWindow *parent, agi::Context *c) {
 	LoadSettings(true, c);
 

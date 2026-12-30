@@ -81,6 +81,11 @@ class AssTransformFramerateFilter final : public AssExportFilter {
 	int ConvertTime(int time);
 public:
 	AssTransformFramerateFilter();
+
+	/// Convert all the times of a file so that lines stay on the same frames
+	/// @param from Frame rate of the video they are for
+	/// @param to Frame rate it will have
+	void Convert(AssFile *subs, agi::vfr::Framerate from, agi::vfr::Framerate to);
 	void ProcessSubs(AssFile *subs, wxWindow *) override;
 	wxWindow *GetConfigDialogWindow(wxWindow *parent, agi::Context *c) override;
 	void LoadSettings(bool is_default, agi::Context *c) override;

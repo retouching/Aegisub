@@ -176,7 +176,29 @@ namespace {
 	}
 }
 
-void ResampleResolution(AssFile *ass, ResampleSettings settings) {
+std::optional<MatrixConversion> GetMatrixConversion(AssFile const& ass, agi::ycbcr::header_colorspace video_matrix) {
+	agi::ycbcr::Header script(agi::ycbcr::Header(std::string(ass.GetScriptInfo("YCbCr Matrix"))).to_effective());
+	agi::ycbcr::Header video(video_matrix);
+
+	// Find out if we want to resample colors.
+	// If the script matrix is None, we do not know what matrix to resample from, so we don't resample.
+	// If the video matrix is unspecified or does not correspond to a valid YCbCr Header value, we cannot currently resample to it.
+	// -> FIXME: The latter is not a theoretical reason but only due to the fact that resampling is not currently implemented for any other matrices in ycbcr_conv.h:
+	//    We could in theory have a situation where a script with no YCbCr Header (so effectively TV.601) was authored on a BT.2020 video using color matching,
+	//    and the user now wants to adjust the colors so that they can set the matrix to None instead.
+	// Otherwise, i.e. if e.g. the script has a TV.601 header but the video uses TV.709, we resample.
+	// (The assumption here being that, just like when resampling PlayRes, resampling is only used when the script *currently* looks correct on the current video.)
+	if (video != script
+			&& video.valid()		//< (Not necessary in theory, see FIXME above)
+			&& script.valid()		//< (Should always be true since we use to_effective() above)
+			&& std::holds_alternative<agi::ycbcr::header_colorspace>(video)
+			&& std::holds_alternative<agi::ycbcr::header_colorspace>(script)
+	)
+		return std::make_pair(std::get<agi::ycbcr::header_colorspace>(script), std::get<agi::ycbcr::header_colorspace>(video));
+	return std::nullopt;
+}
+
+void ResampleWithoutCommit(AssFile *ass, ResampleSettings settings) {
 	auto horizontal_stretch = 1.0;
 	auto old_ar = double(settings.source_x) / settings.source_y;
 	auto new_ar = double(settings.dest_x) / settings.dest_y;
@@ -280,6 +302,9 @@ void ResampleResolution(AssFile *ass, ResampleSettings settings) {
 		ass->SetScriptInfo("LayoutResX", std::to_string(new_lrx));
 		ass->SetScriptInfo("LayoutResY", std::to_string(new_lry));
 	}
+}
 
+void ResampleResolution(AssFile *ass, ResampleSettings settings) {
+	ResampleWithoutCommit(ass, settings);
 	ass->Commit(_("resolution resampling"), AssFile::COMMIT_SCRIPTINFO | AssFile::COMMIT_DIAG_FULL);
 }
