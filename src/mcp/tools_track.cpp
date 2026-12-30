@@ -183,12 +183,17 @@ json::Object Summary(Object const& object, std::vector<Positions> const& all) {
 		}
 	}
 	if (region) {
+		// Where it is hidden, the position is guessed and there is nothing to
+		// be confident in: this is among the frames to check
 		double sum = 0, lowest = 1;
+		int count = 0;
 		for (auto const& [frame, position] : positions) {
+			if (position.source == Track::Source::Guessed) continue;
+			++count;
 			sum += position.confidence;
-			if (position.source == Track::Source::Measured) lowest = std::min(lowest, position.confidence);
+			lowest = std::min(lowest, position.confidence);
 		}
-		ret["mean_confidence"] = Round(sum / positions.size());
+		ret["mean_confidence"] = Round(sum / count);
 		ret["lowest_confidence"] = Round(lowest);
 	}
 	if (!weak.empty()) ret["frames_to_check"] = Ranges({weak.begin(), weak.end()});
