@@ -1,24 +1,51 @@
-# Builds Aegisub Sakiko Edition for Windows and Linux on each push to a branch.
-# This runs on the GitHub mirror. Forgejo, which hosts the repository, reads
-# this directory too, so the jobs are skipped there.
-name: Build
+# Builds and tests Aegisub Sakiko Edition on each push. A version tag, such as v3.5.1,
+# also builds the packages and publishes them as a release.
+# This runs on the GitHub mirror. Forgejo, which hosts the repository, reads this
+# directory too, so the jobs are skipped there.
+name: CI
 
 on:
   push:
     branches: ['**']
-  workflow_dispatch:
+    tags: ['v*']
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
 
 jobs:
+  # A commit and its tag, pushed together, start this workflow twice. The run of the
+  # tag does everything, so the one of the branch stops here.
+  start:
+    name: Start
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-latest
+    outputs:
+      wanted: ${{ steps.check.outputs.wanted }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Look for the version tag of this commit
+        id: check
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tools/check-release-version.sh "$GITHUB_REF_NAME"
+            wanted=true
+          elif git ls-remote --tags origin | grep "^$GITHUB_SHA.refs/tags/v"; then
+            echo "::notice::The run of the tag builds this commit"
+            wanted=false
+          else
+            wanted=true
+          fi
+          echo "wanted=$wanted" >> "$GITHUB_OUTPUT"
+
   windows:
     name: Windows x64
-    if: github.server_url == 'https://github.com'
+    needs: start
+    if: needs.start.outputs.wanted == 'true'
     runs-on: windows-latest
     env:
       SCCACHE_GHA_ENABLED: 'true'
@@ -85,28 +112,29 @@ jobs:
         run: meson test -C build --suite Aegisub --print-errorlogs
 
       - name: Package the installer
+        if: github.ref_type == 'tag'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: meson compile -C build win-installer
 
       - name: Package the portable version
+        if: github.ref_type == 'tag'
         run: meson compile -C build win-portable
 
       - uses: actions/upload-artifact@v7
+        if: github.ref_type == 'tag'
         with:
-          path: build/Aegisub.Sakiko.Edition.*.exe
-          archive: false # the name of the file is kept
-          if-no-files-found: error
-
-      - uses: actions/upload-artifact@v7
-        with:
-          path: build/Aegisub.Sakiko.Edition.*.zip
-          archive: false
+          name: windows
+          path: |
+            build/Aegisub.Sakiko.Edition.*.exe
+            build/Aegisub.Sakiko.Edition.*.zip
+          compression-level: 0
           if-no-files-found: error
 
   linux:
     name: Linux x64 (${{ matrix.package }}, ${{ matrix.distribution }})
-    if: github.server_url == 'https://github.com'
+    needs: start
+    if: needs.start.outputs.wanted == 'true'
     runs-on: ubuntu-latest
     container: ${{ matrix.image }}
     strategy:
@@ -177,12 +205,38 @@ jobs:
           meson test -C build --suite Aegisub --print-errorlogs
 
       - name: Package
+        if: github.ref_type == 'tag'
         run: |
           meson compile -C build linux-${{ matrix.package }}
           ${{ matrix.install }} ./build/Aegisub.Sakiko.Edition.*.${{ matrix.package }}
 
       - uses: actions/upload-artifact@v7
+        if: github.ref_type == 'tag'
         with:
+          name: ${{ matrix.package }}
           path: build/Aegisub.Sakiko.Edition.*.${{ matrix.package }}
-          archive: false # the name of the file is kept
+          compression-level: 0
           if-no-files-found: error
+
+  publish:
+    name: Publish the release
+    needs: [windows, linux]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools/release-notes.sh "$GITHUB_REF_NAME" release > notes.md
+          gh release create "$GITHUB_REF_NAME" release/* --verify-tag \
+            --title "Aegisub - Sakiko Edition $GITHUB_REF_NAME" --notes-file notes.md
