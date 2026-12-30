@@ -67,6 +67,8 @@ tests_args = []
 # force UTF8 for MSVC
 if host_machine.system() == 'windows'
     tests_args += ['/utf-8']
+    # The traditional preprocessor of MSVC mangles raw strings given to macros
+    tests_args += meson.get_compiler('cpp').get_supported_arguments('/Zc:preprocessor')
 elif host_machine.system() == 'darwin'
     tests_args += ['-DGTEST_HAS_POSIX_RE=0']
 endif

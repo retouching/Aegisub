@@ -27,6 +27,9 @@
 #include <algorithm>
 #include <optional>
 
+// windows.h, included by Boost, renames agi::Exception::GetMessage
+#undef GetMessage
+
 namespace agi::mcp {
 namespace {
 /// How long an Aegisub has to introduce itself. The thread which does so is

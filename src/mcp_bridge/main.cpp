@@ -42,6 +42,9 @@
 #include <io.h>
 #endif
 
+// windows.h, included by Boost, renames agi::Exception::GetMessage
+#undef GetMessage
+
 int main() try {
 #ifdef _WIN32
 	// Messages end with a newline alone

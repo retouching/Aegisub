@@ -25,31 +25,43 @@
 #include <boost/asio/write.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
+#include <thread>
 
 #ifndef _WIN32
 #include <unistd.h>
 #endif
 
+// windows.h, included by Boost, renames agi::fs::CreateDirectory
+#undef CreateDirectory
+
 namespace agi::mcp {
 namespace {
 using Protocol = boost::asio::local::stream_protocol;
 
+/// Is nothing listening on this socket?
+bool IsAbandoned(boost::asio::io_context& context, fs::path const& path) {
+	boost::system::error_code error;
+	Protocol::socket socket(context);
+	socket.connect(Protocol::endpoint(path.string()), error);
+	return error == boost::asio::error::connection_refused;
+}
+
 /// Remove the sockets left behind by crashed processes
 void RemoveStaleSockets(boost::asio::io_context& context, fs::path const& directory) {
+	std::vector<fs::path> abandoned;
 	for (auto const& id : ListSockets(directory)) {
-		auto path = SocketPath(directory, id);
+		if (auto path = SocketPath(directory, id); IsAbandoned(context, path))
+			abandoned.push_back(std::move(path));
+	}
+	if (abandoned.empty()) return;
 
-		// Another Aegisub may be between creating its socket and listening
-		std::error_code ec;
-		auto age = std::filesystem::file_time_type::clock::now() - std::filesystem::last_write_time(path, ec);
-		if (!ec && age < std::chrono::minutes(1)) continue;
-
-		boost::system::error_code error;
-		Protocol::socket socket(context);
-		socket.connect(Protocol::endpoint(path.string()), error);
-		if (error == boost::asio::error::connection_refused)
-			std::filesystem::remove(path, ec);
+	// Another Aegisub may be between creating its socket and listening
+	std::this_thread::sleep_for(std::chrono::milliseconds(100));
+	std::error_code ec;
+	for (auto const& path : abandoned) {
+		if (IsAbandoned(context, path)) std::filesystem::remove(path, ec);
 	}
 }
 }

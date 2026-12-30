@@ -45,6 +45,11 @@ class WindowServer final {
 public:
 	/// A tool call, whose arguments are valid
 	struct Call {
+		Call() = default;
+		// See Tool
+		Call(Call&&) = default;
+		Call& operator=(Call&&) = default;
+
 		Tool const* tool;
 		json::Object arguments;
 		/// Send the result. Must be called exactly once.

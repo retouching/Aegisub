@@ -114,15 +114,15 @@ struct WindowServer::Impl : std::enable_shared_from_this<WindowServer::Impl> {
 		}
 	}
 
-	void Start(std::shared_ptr<Client> const& client, int64_t id, std::string const& name, json::Object& arguments) {
+	void Start(std::shared_ptr<Client> const& client, int64_t call_id, std::string const& name, json::Object& arguments) {
 		auto tool = FindTool(name);
 		if (!tool || tool->bridge)
-			return client->Send(id, "result", TextResult("This Aegisub doesn't have the tool " + name, true));
+			return client->Send(call_id, "result", TextResult("This Aegisub doesn't have the tool " + name, true));
 		if (auto error = CheckArguments(tool->schema, arguments))
-			return client->Send(id, "result", TextResult(*error, true));
+			return client->Send(call_id, "result", TextResult(*error, true));
 
 		auto cancelled = std::make_shared<std::atomic<bool>>(false);
-		client->calls[id] = cancelled;
+		client->calls[call_id] = cancelled;
 
 		// Run a function in the server's thread, if the call isn't over
 		auto post = [weak = weak_from_this(), weak_client = std::weak_ptr(client), cancelled](auto function) {
@@ -139,15 +139,15 @@ struct WindowServer::Impl : std::enable_shared_from_this<WindowServer::Impl> {
 		call.cancelled = cancelled;
 		call.finish = [=](json::Object result) {
 			// std::function needs functions which can be copied, unlike JSON values
-			post([id, result = std::make_shared<json::Object>(std::move(result))](Client& client) {
-				client.calls.erase(id);
-				client.Send(id, "result", std::move(*result));
+			post([call_id, result = std::make_shared<json::Object>(std::move(result))](Client& client) {
+				client.calls.erase(call_id);
+				client.Send(call_id, "result", std::move(*result));
 			});
 		};
 		call.progress = [=](double progress, std::optional<double> total, std::string text) {
 			post([=](Client& client) {
 				json::Object message;
-				message["id"] = id;
+				message["id"] = call_id;
 				message["progress"] = progress;
 				if (total) message["total"] = *total;
 				message["message"] = text;

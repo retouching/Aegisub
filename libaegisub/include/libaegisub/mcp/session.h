@@ -39,6 +39,12 @@ struct ToolCall {
 	int64_t id;
 	Tool const* tool;
 	json::Object arguments;
+
+	ToolCall(int64_t id, Tool const* tool, json::Object arguments)
+	: id(id), tool(tool), arguments(std::move(arguments)) { }
+	// See Tool
+	ToolCall(ToolCall&&) = default;
+	ToolCall& operator=(ToolCall&&) = default;
 };
 
 /// A session with an MCP client. This handles the protocol, but neither how

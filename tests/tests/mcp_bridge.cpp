@@ -326,19 +326,29 @@ TEST_F(lagi_mcp_bridge, socket_is_private) {
 
 TEST_F(lagi_mcp_bridge, stale_sockets_are_removed) {
 	std::filesystem::create_directories(directory);
-	auto crash = [&](const char *id) {
+	for (auto id : {"1", "2-3"}) {
+		// Closed without removing its file
 		boost::asio::local::stream_protocol::acceptor acceptor(context);
 		acceptor.open();
 		acceptor.bind(boost::asio::local::stream_protocol::endpoint(SocketPath(directory, id).string()));
-	};
-	crash("1");
-	crash("2");
-	std::filesystem::last_write_time(SocketPath(directory, "1"), std::filesystem::file_time_type::clock::now() - std::chrono::hours(1));
+	}
+	FakeAegisub other(directory, "4", "");
 	FakeAegisub aegisub(directory, "10", "");
-	// The recent one may belong to an Aegisub which is starting
-	EXPECT_EQ((std::vector<std::string>{"2", "10"}), ListSockets(directory));
-	Call("get_status");
-	EXPECT_TRUE(WaitFor([&] { return aegisub.Calls() == 1; }));
+	EXPECT_EQ((std::vector<std::string>{"4", "10"}), ListSockets(directory));
+}
+
+TEST_F(lagi_mcp_bridge, sockets_of_a_starting_aegisub_are_kept) {
+	std::filesystem::create_directories(directory);
+	boost::asio::local::stream_protocol::acceptor acceptor(context);
+	acceptor.open();
+	acceptor.bind(boost::asio::local::stream_protocol::endpoint(SocketPath(directory, "1").string()));
+	std::thread starting([&] {
+		std::this_thread::sleep_for(std::chrono::milliseconds(20));
+		acceptor.listen();
+	});
+	FakeAegisub aegisub(directory, "10", "");
+	EXPECT_EQ((std::vector<std::string>{"1", "10"}), ListSockets(directory));
+	starting.join();
 }
 
 TEST_F(lagi_mcp_bridge, path_too_long_for_a_socket) {

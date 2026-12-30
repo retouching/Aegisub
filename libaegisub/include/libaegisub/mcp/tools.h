@@ -43,6 +43,14 @@ struct Tool {
 	bool destructive;
 	/// The tool is implemented by the bridge rather than by Aegisub
 	bool bridge;
+
+	// JSON can't be copied, but MSVC tries to when a vector grows unless this
+	// says that it can only be moved
+	Tool(std::string name, std::string description, json::Object schema, bool read_only, bool destructive, bool bridge)
+	: name(std::move(name)), description(std::move(description)), schema(std::move(schema))
+	, read_only(read_only), destructive(destructive), bridge(bridge) { }
+	Tool(Tool&&) = default;
+	Tool& operator=(Tool&&) = default;
 };
 
 /// All tools. Aegisub and the bridge share this list, so that the bridge can
