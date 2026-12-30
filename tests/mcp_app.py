@@ -614,7 +614,7 @@ def test_draw(env):
         return all(abs(a - b) <= tolerance for a, b in zip(actual, expected, strict=True))
 
     def colors(frame, *points):
-        result = call("pick_colors", frame=frame, points=[{"x": x, "y": y} for x, y in points])
+        result = call("pick_colors", frame=frame, show="all", points=[{"x": x, "y": y} for x, y in points])
         return [color["hex"] for color in result["colors"]]
 
     # Tags
@@ -705,7 +705,7 @@ def test_perspective(env):
         # Points on the diagonals, close to the corners
         center = [sum(corner[i] for corner in corners) / 4 for i in range(2)]
         inside, outside = ([{axis: center[i] + (corner[i] - center[i]) * ratio for i, axis in enumerate("xy")} for corner in corners] for ratio in (.95, 1.05))
-        colors = [color["hex"] == "#00FF00" for color in call("pick_colors", frame=3, points=inside + outside)["colors"]]
+        colors = [color["hex"] == "#00FF00" for color in call("pick_colors", frame=3, show="all", points=inside + outside)["colors"]]
         assert colors == [True] * 4 + [False] * 4, (text(shape), colors)
         assert call("undo") and call("undo")
 
@@ -838,7 +838,7 @@ class SignVideo:
             inside = self.at(frame, *((x, y) for x in (30 + tolerance, 60, 90 - tolerance) for y in (20 + tolerance, 30, 40 - tolerance)))
             outside = self.at(frame, *((x, y) for x in (30 - tolerance, 90 + tolerance) for y in (22, 38)),
                               *((x, y) for x in (33, 87) for y in (20 - tolerance, 40 + tolerance)))
-            result = self.call("pick_colors", frame=frame, points=[{"x": x, "y": y} for x, y in inside + outside])
+            result = self.call("pick_colors", frame=frame, show="all", points=[{"x": x, "y": y} for x, y in inside + outside])
             green = [int(color["hex"][3:5], 16) > 170 and int(color["hex"][1:3], 16) < 90 for color in result["colors"]]
             assert green == [True] * len(inside) + [False] * len(outside), (frame, result)
 
@@ -995,7 +995,7 @@ def test_place_track(env):
     passing = call("place_track", positions=[{"frame": 4, "points": outline(-60, 60)}, {"frame": 16, "points": outline(660, 120)}])
     assert passing["kind"] == "points", passing
     def is_green(frame, x, y):
-        color = call("pick_colors", frame=frame, points=[{"x": x, "y": y}])["colors"][0]["hex"]
+        color = call("pick_colors", frame=frame, show="all", points=[{"x": x, "y": y}])["colors"][0]["hex"]
         return int(color[3:5], 16) > 170 and int(color[1:3], 16) < 90
     result = call("apply_track", ids=[line], behind=[passing["id"]])["lines"][0]
     # It is out of the picture in the first and last ones

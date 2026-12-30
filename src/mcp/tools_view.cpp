@@ -106,8 +106,8 @@ Shot GetShot(Request const& request, int max_size) {
 }
 
 /// Make the request for a frame, and set which background it has
-AsyncVideoProvider::RenderRequest GetRender(Request const& request, int frame, Shot& shot) {
-	auto show = request.Get<std::string>("show").value_or("all");
+AsyncVideoProvider::RenderRequest GetRender(Request const& request, int frame, Shot& shot, const char *default_show = "all") {
+	auto show = request.Get<std::string>("show").value_or(default_show);
 	shot.subtitles_only = show == "subtitles";
 	return {
 		.frame = frame,
@@ -275,7 +275,8 @@ void GetRenderedBounds(std::shared_ptr<Request> const& request) {
 void PickColors(std::shared_ptr<Request> const& request) {
 	int frame = GetFrame(*request, "frame", "time_ms").value_or(request->c->videoController->GetFrameN());
 	auto shot = GetShot(*request, 1 << 20);
-	auto render = GetRender(*request, frame, shot);
+	// The subtitles which were just added would hide the sign to match
+	auto render = GetRender(*request, frame, shot, "video");
 	int radius = request->Get<int>("radius").value_or(0);
 
 	std::vector<std::pair<double, double>> points;

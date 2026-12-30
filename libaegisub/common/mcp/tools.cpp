@@ -248,7 +248,7 @@ std::vector<Tool> MakeTools() {
 			"radius": {"type": "integer", "minimum": 0, "maximum": 50, "description": "Average the pixels up to this far from each point, 0 by default"},
 			"frame": {"type": "integer", "description": "Frame number, starting at 0. The frame shown in the window by default"},
 			"time_ms": {"type": "integer", "description": "Time of the frame, instead of its number"},
-			"show": {"type": "string", "enum": ["all", "video", "subtitles"], "description": "Only the video, or only the subtitles on a gray background. Both by default, so use video for the color under lines you already added"}
+			"show": {"type": "string", "enum": ["all", "video", "subtitles"], "description": "Only the video, which is the default, only the subtitles on a gray background, or both"}
 		})",
 		{"points"}));
 
