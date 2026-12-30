@@ -1,5 +1,6 @@
 libaegisub_src = [
     'ass/dialogue_parser.cpp',
+    'ass/drawing.cpp',
     'ass/karaoke.cpp',
     'audio/analysis.cpp',
     'ass/string_codec.cpp',

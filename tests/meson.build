@@ -25,6 +25,7 @@ tests_src = [
     'tests/charset.cpp',
     'tests/color.cpp',
     'tests/dialogue_lexer.cpp',
+    'tests/drawing.cpp',
     'tests/format.cpp',
     'tests/fs.cpp',
     'tests/hotkey.cpp',
