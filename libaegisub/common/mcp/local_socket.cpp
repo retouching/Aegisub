@@ -51,18 +51,21 @@ bool IsAbandoned(boost::asio::io_context& context, fs::path const& path) {
 /// Remove the sockets left behind by crashed processes
 void RemoveStaleSockets(boost::asio::io_context& context, fs::path const& directory) {
 	std::vector<fs::path> abandoned;
-	for (auto const& id : ListSockets(directory)) {
-		if (auto path = SocketPath(directory, id); IsAbandoned(context, path))
-			abandoned.push_back(std::move(path));
-	}
-	if (abandoned.empty()) return;
+	for (auto const& id : ListSockets(directory))
+		abandoned.push_back(SocketPath(directory, id));
+	auto keep_used = [&] { std::erase_if(abandoned, [&](auto const& path) { return !IsAbandoned(context, path); }); };
+	keep_used();
 
-	// Another Aegisub may be between creating its socket and listening
-	std::this_thread::sleep_for(std::chrono::milliseconds(100));
-	std::error_code ec;
-	for (auto const& path : abandoned) {
-		if (IsAbandoned(context, path)) std::filesystem::remove(path, ec);
+	// Another Aegisub may be between creating its socket and listening, for
+	// long when the computer is busy
+	for (int tries = 0; tries < 10 && !abandoned.empty(); ++tries) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		keep_used();
 	}
+
+	std::error_code ec;
+	for (auto const& path : abandoned)
+		std::filesystem::remove(path, ec);
 }
 }
 
