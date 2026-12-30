@@ -76,15 +76,40 @@ std::optional<std::string> ModalGuard::OpenDialog() const {
 	return from_wx(open.back()->GetTitle());
 }
 
+namespace {
+/// Keeps what would be shown to the user
+class Log final : public wxLog {
+	std::vector<AnsweredDialog>& messages;
+	wxLog *previous;
+
+	void DoLogRecord(wxLogLevel level, wxString const& message, wxLogRecordInfo const& info) override {
+		if (level <= wxLOG_Warning)
+			messages.push_back({level == wxLOG_Warning ? "Warning" : "Error", from_wx(message), ""});
+		else if (previous)
+			previous->LogRecord(level, message, info);
+	}
+public:
+	Log(std::vector<AnsweredDialog>& messages, wxLog *previous) : messages(messages), previous(previous) { }
+};
+}
+
 ModalGuard::Scope::Scope(ModalGuard& guard, std::vector<AnsweredDialog>& answered)
 : guard(guard)
 , previous(guard.answered)
 {
 	guard.answered = &answered;
+	// Show what was logged before
+	wxLog::FlushActive();
+	previous_log = wxLog::SetActiveTarget(nullptr);
+	log = std::make_unique<Log>(answered, previous_log);
+	wxLog::SetActiveTarget(log.get());
 }
 
 ModalGuard::Scope::~Scope() {
 	guard.answered = previous;
+	// Get what other threads have logged too
+	wxLog::FlushActive();
+	wxLog::SetActiveTarget(previous_log);
 }
 
 }

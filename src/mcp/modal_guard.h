@@ -24,6 +24,7 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include <wx/log.h>
 #include <wx/modalhook.h>
 
 namespace mcp {
@@ -58,6 +59,9 @@ public:
 	class Scope {
 		ModalGuard& guard;
 		std::vector<AnsweredDialog> *previous;
+		/// Errors and warnings would be shown in a dialog later otherwise
+		std::unique_ptr<wxLog> log;
+		wxLog *previous_log;
 	public:
 		/// @param answered Where to add the answered dialogs
 		Scope(ModalGuard& guard, std::vector<AnsweredDialog>& answered);

@@ -653,6 +653,49 @@ std::vector<Tool> MakeTools() {
 		})",
 		{"path"}));
 
+	tools.push_back(AppTool(ReadOnly, "list_commands",
+		"List the commands of Aegisub's menus and toolbars, to use them with run_command. Those which open a dialog have a tool "
+		"to use instead.",
+		R"({
+			"search": {"type": "string", "description": "Only those whose name or description contains these words, such as snap or keyframe"}
+		})"));
+
+	tools.push_back(AppTool(Destructive, "run_command",
+		"Run a command of Aegisub's menus or toolbars, for what has no tool of its own: snapping times to the video or keyframes, "
+		"making times continuous, toggling bold, splitting karaoke, recombining lines, zoom, aspect ratio, display modes. "
+		"Most of them act on the selected lines, or the active one.",
+		R"({
+			"name": {"type": "string", "description": "Name from list_commands, such as time/snap/scene"},
+			"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "description": "IDs of the lines to select first"},
+			"active_id": {"type": "integer", "description": "ID of the line to make active first, among the selected ones"},
+			"value": {"type": "string", "description": "Only for video/aspect/custom: the aspect ratio, such as 2.35 or 16:9"},
+			)" EXPECTED_REVISION R"(
+		})",
+		{"name"}));
+
+	tools.push_back(AppTool(ReadOnly, "list_macros",
+		"List the macros of the automation scripts which are loaded, such as the karaoke templater, to use them with run_macro.",
+		R"({
+			"search": {"type": "string", "description": "Only those whose title, description or script contains these words"}
+		})"));
+
+	tools.push_back(AppTool(Destructive, "run_macro",
+		"Run a macro on some lines. If it opens a dialog, it is stopped without changing anything, and the result describes the dialog: "
+		"use this again with the answer in dialogs. A macro which opens several dialogs needs the answers to all of them, in order. "
+		"Undo reverts what it did to the script.",
+		R"({
+			"name": {"type": "string", "description": "Name or title from list_macros"},
+			"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "description": "IDs of the lines to select first. By default, those which are selected"},
+			"active_id": {"type": "integer", "description": "ID of the line to make active first, among the selected ones"},
+			"dialogs": {"type": "array", "description": "Answers to the dialogs it opens, in order", "items": {"type": "object", "properties": {
+				"values": {"type": "object", "description": "Values of the controls to change, by name. The others keep the value they have"},
+				"button": {"type": "string", "description": "Button to press, by default the one which accepts"},
+				"paths": {"type": "array", "items": {"type": "string"}, "description": "For a dialog which asks for files, their absolute paths"}
+			}}},
+			)" EXPECTED_REVISION R"(
+		})",
+		{"name"}));
+
 	return tools;
 }
 
@@ -708,8 +751,10 @@ std::optional<std::string> CheckObject(json::Object const& schema, json::Object 
 	}
 
 	auto properties = json_util::find(schema, "properties");
+	// Its members aren't known in advance
+	if (!properties) return {};
 	for (auto const& [name, value] : object) {
-		auto property = properties ? json_util::find(*properties, name) : nullptr;
+		auto property = json_util::find(*properties, name);
 		if (!property)
 			return "Unknown argument: " + prefix + name;
 		if (auto error = Check(*property, value, prefix + name))

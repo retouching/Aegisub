@@ -14,6 +14,7 @@ import math
 import os
 import pathlib
 import random
+import re
 import signal
 import subprocess
 import sys
@@ -91,6 +92,9 @@ class Client:
         if result.get("isError"):
             raise ToolFailure(" ".join(block.get("text", "") for block in result["content"]))
         return result["content"]
+
+    def tools(self):
+        return self.request("tools/list", {})["tools"]
 
     def text(self, tool, **arguments):
         return self.raw(tool, **arguments)[0]["text"]
@@ -955,6 +959,150 @@ def test_track_tags(env):
             assert different <= 1, (text, frame, different, next(copy["text"] for copy in copies if copy["first_frame"] == frame))
             call("undo")
         call("update_lines", changes=[{"ids": [line], "comment": True}])
+
+
+MACROS = r"""
+script_name = "Test macros"
+aegisub.register_macro("Test/Append", "Add some text", function(subs, selected, active)
+    local button, values = aegisub.dialog.display({
+        {class="label", label="Text to add", x=0, y=0},
+        {class="edit", name="text", value="!", hint="Goes at the end", x=1, y=0},
+        {class="intedit", name="times", value=1, min=1, max=3, x=1, y=1},
+        {class="floatedit", name="scale", value=1.5, x=1, y=2},
+        {class="dropdown", name="where", items={"end", "start"}, value="end", x=1, y=3},
+        {class="checkbox", name="upper", label="Uppercase", value=false, x=1, y=4},
+        {class="color", name="color", value="#FF0000", x=1, y=5},
+    }, {"Append", "Stop"}, {ok="Append", cancel="Stop"})
+    if not button then aegisub.cancel() end
+    aegisub.log("scale %g color %s\n", values.scale, values.color)
+    for _, i in ipairs(selected) do
+        local line = subs[i]
+        local added = values.text:rep(values.times)
+        if values.upper then added = added:upper() end
+        line.text = values.where == "end" and line.text .. added or added .. line.text
+        subs[i] = line
+    end
+    aegisub.set_undo_point("append")
+    if values.times == 3 then
+        -- Answered with the default buttons
+        local ok, more = aegisub.dialog.display({{class="textbox", name="more", x=0, y=0, width=5, height=5}})
+        if ok then aegisub.log(more.more .. "\n") end
+    end
+    return {selected[1]}, selected[1]
+end, function(subs, selected) return #selected < 3 end)
+aegisub.register_macro("Test/Error", "", function() aegisub.log("before\n") error("something is wrong") end)
+aegisub.register_macro("Test/Files", "", function(subs)
+    aegisub.log("%s|", aegisub.dialog.open("Which one?", "", "", "Text (*.txt)|*.txt", false, true))
+    aegisub.log("%s|", table.concat(aegisub.dialog.open("Which ones?", "", "", "*.*", true, false), "+"))
+    aegisub.log("%s", aegisub.dialog.save("Where to?", "", "a.txt", "*.*"))
+end)
+"""
+
+
+def test_commands(env):
+    # Scripts are loaded from the profile
+    scripts = env.directory / "user/automation/autoload"
+    scripts.mkdir(parents=True)
+    (scripts / "test.lua").write_text(MACROS)
+    video = write_video(env.directory / "video.y4m")
+    _, call = env.start(env.write("commands.ass", SCRIPT), video)
+    wait_until(lambda: call("get_status")["video"])
+
+    commands = {command["name"]: command for command in call("list_commands")["commands"]}
+    assert len(commands) > 200 and not any(name.startswith(("recent/", "automation/")) for name in commands), len(commands)
+    for name, command in commands.items():
+        assert command["description"] or name.startswith("app/"), command
+    assert commands["video/frame/next"].keys() == {"name", "description"}, commands["video/frame/next"]
+    assert commands["audio/view/spectrum"]["active"] in (True, False)
+    assert commands["audio/close"]["available"] is False
+    assert [command["name"] for command in call("list_commands", search="Snap SCENE")["commands"]] == ["time/snap/scene", "tool/time/postprocess"]
+    assert "No command" in fails(call, "list_commands", search="gibberish")
+
+    first, sign, comment, last = (line["id"] for line in call("list_lines")["lines"])
+    assert call("run_command", name="video/frame/next")["frame"] == 1
+    result = call("run_command", name="time/snap/start_video", ids=[sign, last], active_id=last)
+    assert result["script_changed"] and result["selected_ids"] == [sign, last] and result["active_id"] == last, result
+    assert {call("list_lines", ids=[id])["lines"][0]["start_ms"] for id in (sign, last)} != {2000, 5000}
+    call("undo")
+    result = call("run_command", name="edit/line/join/concatenate", ids=[first, sign])
+    assert len(call("list_lines")["lines"]) == 3, result
+    call("undo")
+    assert call("run_command", name="video/aspect/custom", value="16:9")["active"]
+    assert "0.5 and 5" in fails(call, "run_command", name="video/aspect/custom", value="1:9")
+    assert "doesn't take" in fails(call, "run_command", name="video/aspect/default", value="16:9")
+    assert "shift_times" in fails(call, "run_command", name="time/shift")
+    assert "Only the user" in fails(call, "run_command", name="app/exit")
+    assert "Only the user" in fails(call, "run_command", name="tool/styling_assistant/commit")
+    assert "run_macro" in fails(call, "run_command", name="automation/lua/x")
+    assert "list_commands" in fails(call, "run_command", name="gibberish")
+    assert "can't be used now" in fails(call, "run_command", name="audio/close")
+    assert "selected ones" in fails(call, "run_command", name="video/frame/next", ids=[first], active_id=last)
+
+    # Macros
+    (scripts / "broken.lua").write_text("this isn't Lua")
+    result = call.raw("run_command", name="am/reload/autoload")
+    assert "failed to load" in result[1]["text"], result
+    result = call("list_macros")
+    macros = {macro["title"]: macro for macro in result["macros"]}
+    assert macros["Test/Append"] == {
+        "name": "automation/lua/test/Test/Append", "title": "Test/Append", "description": "Add some text", "script": "test.lua"
+    }, macros["Test/Append"]
+    assert any("broken.lua" in script for script in result["scripts_with_errors"]), result
+    assert len(call("list_macros", search="test append")["macros"]) == 1
+
+    before = call("get_status")["script"]["revision"]
+    result = call("run_macro", name="Test/Append", ids=[first, sign])
+    assert result["dialog"] == {"buttons": ["Append", "Stop"], "controls": [
+        {"type": "label", "text": "Text to add", "row": 0},
+        {"name": "text", "type": "text", "value": "!", "hint": "Goes at the end", "row": 0},
+        {"name": "times", "type": "integer", "value": 1, "min": 1, "max": 3, "row": 1},
+        {"name": "scale", "type": "number", "value": 1.5, "row": 2},
+        {"name": "where", "type": "choice", "value": "end", "choices": ["end", "start"], "row": 3},
+        {"name": "upper", "type": "checkbox", "text": "Uppercase", "value": False, "row": 4},
+        {"name": "color", "type": "color", "value": "#FF0000", "row": 5},
+    ]}, result
+    assert not result["script_changed"] and result["revision"] == before and "to it in dialogs" in result["next_step"], result
+
+    result = call("run_macro", name=macros["Test/Append"]["name"], dialogs=[{"values": {"text": "é", "times": 2, "upper": False, "scale": 2, "color": "#00ff00"}}])
+    assert result["script_changed"] and result["log"] == "scale 2 color #00FF00" and "dialog" not in result, result
+    assert result["selected_ids"] == [first] and [line["text"][-2:] for line in call("list_lines", ids=[first, sign])["lines"]] == ["éé", "éé"], result
+    call("undo")
+    assert call("get_status")["script"]["revision"] == before and not call("list_lines", ids=[sign])["lines"][0]["text"].endswith("é")
+
+    # Several dialogs
+    three = {"values": {"times": 3, "where": "start"}, "button": "Append"}
+    result = call("run_macro", name="Test/Append", ids=[first], dialogs=[three])
+    assert result["dialog"]["buttons"] == ["OK", "Cancel"] and "the same 1 dialogs" in result["next_step"] and not result["script_changed"], result
+    result = call("run_macro", name="Test/Append", dialogs=[three, {"values": {"more": "a\nb"}}, {}])
+    assert result["log"].endswith("a\nb") and result["script_changed"] and "only 2 dialogs" in result["note"], result
+    call("undo")
+    result = call("run_macro", name="Test/Append", dialogs=[{"button": "Stop"}])
+    assert not result["script_changed"] and "dialog" not in result, result
+    for values, message in (({"times": 4}, "between 1 and 3"), ({"times": 1.5}, "integer"), ({"where": "middle"}, "end, start"),
+                            ({"upper": 1}, "true or false"), ({"color": "x"}, "a color"), ({"nothing": 1}, "no control")):
+        result = call("run_macro", name="Test/Append", dialogs=[{"values": values}])
+        assert message in result["error"] and result["dialog"]["buttons"] and not result["script_changed"], result
+    assert "no button" in call("run_macro", name="Test/Append", dialogs=[{"button": "Other"}])["error"]
+    assert "can't be used with" in fails(call, "run_macro", name="Test/Append", ids=[first, sign, last])
+
+    error = fails(call, "run_macro", name="Test/Error")
+    assert "something is wrong" in error and "before" in error, error
+    text = str(env.write("some.txt", ""))
+    result = call("run_macro", name="Test/Files")
+    assert result["dialog"] == {"type": "open a file", "message": "Which one?", "file_types": "Text (*.txt)|*.txt"}, result
+    result = call("run_macro", name="Test/Files", dialogs=[{"paths": [text]}, {"paths": ["a", "b"]}, {"paths": ["c"]}])
+    assert result["log"] == text + "|a+b|c", result
+    assert "no file named" in call("run_macro", name="Test/Files", dialogs=[{"paths": [text + "x"]}])["error"]
+    assert "single file" in call("run_macro", name="Test/Files", dialogs=[{"paths": [text, text]}])["error"]
+    assert "no macro" in fails(call, "run_macro", name="gibberish")
+
+    # A real one
+    line = call("add_lines", lines=[{"start_ms": 0, "end_ms": 1000, "text": "{\\k50}a{\\k50}b"}])["ids"][0]
+    call("add_lines", lines=[{"start_ms": 0, "end_ms": 1000, "comment": True, "effect": "template syl", "text": "{\\pos($x,$y)}"}])
+    result = call("run_macro", name="Apply karaoke template", ids=[line])
+    assert result["script_changed"], result
+    effects = [line for line in call("list_lines")["lines"] if line.get("effect") == "fx"]
+    assert [line["text"].split("}")[-1] for line in effects][-2:] == ["a", "b"], effects
 
 
 def test_files(env):
