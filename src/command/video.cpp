@@ -58,7 +58,6 @@
 #include <libaegisub/util.h>
 
 #include <boost/algorithm/string/classification.hpp>
-#include <boost/algorithm/string/split.hpp>
 #include <wx/msgdlg.h>
 #include <wx/textdlg.h>
 
@@ -117,24 +116,11 @@ struct video_aspect_custom final : public validator_video_loaded {
 			std::to_wstring(c->videoController->GetAspectRatioValue())));
 		if (value.empty()) return;
 
-		double numval = 0;
-		if (agi::util::try_parse(value, &numval)) {
-			//Nothing to see here, move along
-		}
-		else {
-			std::vector<std::string> chunks;
-			split(chunks, value, boost::is_any_of(":/xX"));
-			if (chunks.size() == 2) {
-				double num, den;
-				if (agi::util::try_parse(chunks[0], &num) && agi::util::try_parse(chunks[1], &den))
-					numval = num / den;
-			}
-		}
-
-		if (numval < 0.5 || numval > 5.0)
+		auto ratio = VideoController::ParseAspectRatio(value);
+		if (!ratio)
 			wxMessageBox(_("Invalid value! Aspect ratio must be between 0.5 and 5.0."),_("Invalid Aspect Ratio"),wxOK | wxICON_ERROR | wxCENTER);
 		else {
-			c->videoController->SetAspectRatio(numval);
+			c->videoController->SetAspectRatio(*ratio);
 			c->frame->SetDisplayMode(1,-1);
 		}
 	}

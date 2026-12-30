@@ -129,6 +129,10 @@ public:
 	/// Override the aspect ratio of the currently loaded video
 	void SetAspectRatio(double value);
 
+	/// Parse an aspect ratio such as 2.35, 16:9 or 853x480
+	/// @return Nothing if it isn't one that SetAspectRatio accepts
+	static std::optional<double> ParseAspectRatio(std::string const& value);
+
 	/// Override the aspect ratio of the currently loaded video
 	/// @param type Predefined type to set the AR to. Must not be Custom.
 	void SetAspectRatio(AspectRatio type);

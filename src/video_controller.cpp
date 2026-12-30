@@ -43,6 +43,7 @@
 #include "utils.h"
 
 #include <libaegisub/ass/time.h>
+#include <libaegisub/util.h>
 
 #include <wx/log.h>
 
@@ -201,6 +202,20 @@ double VideoController::GetARFromType(AspectRatio type) const {
 		case AspectRatio::Cinematic:  return 2.35;
         default: throw agi::InternalError("Bad AR type");
 	}
+}
+
+std::optional<double> VideoController::ParseAspectRatio(std::string const& value) {
+	double ratio, height;
+	auto separator = value.find_first_of(":/xX");
+	if (separator == value.npos) {
+		if (!agi::util::try_parse(value, &ratio)) return {};
+	}
+	else {
+		if (!agi::util::try_parse(value.substr(0, separator), &ratio) || !agi::util::try_parse(value.substr(separator + 1), &height)) return {};
+		ratio /= height;
+	}
+	if (!(ratio >= .5 && ratio <= 5.)) return {};
+	return ratio;
 }
 
 void VideoController::SetAspectRatio(double value) {
