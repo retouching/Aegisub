@@ -442,7 +442,9 @@ def test_view(env):
     # How long it takes to draw
     whole = call("measure_rendering", first_frame=0, last_frame=59)
     assert whole["measured_frames"] == 60 and whole["frame_lasts_ms"] == 40 and whole["lines"] == 3 and whole["most_lines_in_a_frame"] == 2, whole
-    assert 0 < whole["average_ms"] <= whole["slowest_ms"] and 0 <= whole["slowest_frame"] < 60 and whole["renderer"] == "libass", whole
+    assert 0 < whole["average_ms"] <= whole["slowest_ms"] and 0 <= whole["slowest_frame"] < 60, whole
+    # xy-VSFilter by default on Windows
+    assert whole["renderer"] == "libass" or whole["renderer"].startswith("CSRI/"), whole
     alone = call("measure_rendering", first_frame=0, last_frame=9, ids=[cover])
     assert alone["lines"] == 1 and alone["lines_per_frame"] == 1 and alone["measured_frames"] == 10, alone
     message = fails(call, "measure_rendering", first_frame=0, last_frame=9, ids=[lines[1]["id"]])
