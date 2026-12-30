@@ -57,6 +57,7 @@ src/dialog_video_properties.cpp
 src/export_fixstyle.cpp
 src/export_framerate.cpp
 src/ffmpegsource_common.cpp
+src/font_collection.cpp
 src/font_file_lister.cpp
 src/font_file_lister_fontconfig.cpp
 src/font_file_lister_gdi.cpp
@@ -64,6 +65,16 @@ src/grid_column.cpp
 src/hotkey.cpp
 src/main.cpp
 src/menu.cpp
+src/mcp/request.cpp
+src/mcp/server.cpp
+src/mcp/tools_assets.cpp
+src/mcp/tools_batch.cpp
+src/mcp/tools_draw.cpp
+src/mcp/tools_edit.cpp
+src/mcp/tools_perspective.cpp
+src/mcp/tools_styles.cpp
+src/mcp/tools_text.cpp
+src/mcp/tools_track.cpp
 src/mkv_wrap.cpp
 src/preferences_base.cpp
 src/preferences.cpp

@@ -7450,6 +7450,62 @@ msgstr "MCP : prêt"
 msgid "Could not start the MCP server: %s"
 msgstr "Impossible de démarrer le serveur MCP : %s"
 
+#: src/command/vis_tool.cpp
+msgid "Tracking"
+msgstr "Suivi"
+
+#: src/command/vis_tool.cpp
+msgid "Show what is followed in the video, and move it where it is wrong"
+msgstr "Afficher ce qui est suivi dans la vidéo, et le déplacer là où le suivi se trompe"
+
+#: src/mcp/tools_perspective.cpp
+msgid "set perspective"
+msgstr "mettre en perspective"
+
+#: src/mcp/tools_track.cpp
+msgid "follow the video"
+msgstr "suivre la vidéo"
+
+#: src/visual_tool_track.cpp
+#, c-format
+msgid "Track %d"
+msgstr "Suivi %d"
+
+#: src/visual_tool_track.cpp
+#, c-format
+msgid ": %d of %d frames"
+msgstr " : %d images sur %d"
+
+#: src/visual_tool_track.cpp
+#, c-format
+msgid "Followed from frame %d to %d"
+msgstr "Suivi de l'image %d à l'image %d"
+
+#: src/visual_tool_track.cpp
+msgid "Release to follow it from here"
+msgstr "Relâcher pour reprendre le suivi d'ici"
+
+#: src/visual_tool_track.cpp
+msgid "Not there yet"
+msgstr "Pas encore suivi jusqu'ici"
+
+#: src/visual_tool_track.cpp
+msgid "Lost. Move it to where it is."
+msgstr "Perdu. Le déplacer à sa vraie place."
+
+#: src/visual_tool_track.cpp
+msgid "Hidden, guessed"
+msgstr "Caché, position estimée"
+
+#: src/visual_tool_track.cpp
+msgid "Given in this frame"
+msgstr "Placé à la main sur cette image"
+
+#: src/visual_tool_track.cpp
+#, c-format
+msgid "Confidence: %d%%"
+msgstr "Fiabilité : %d %%"
+
 #: src/preferences.cpp
 msgid "AI assistants"
 msgstr "Assistants IA"
