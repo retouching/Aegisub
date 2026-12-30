@@ -7,6 +7,7 @@ On Linux it runs in Xvfb, so that no window appears.
 
 import array
 import base64
+import concurrent.futures
 import json
 import math
 import os
@@ -681,28 +682,30 @@ def test_disabled(env):
         config.write_text(enabled)
 
 
-def main():
-    tests = {name[5:]: function for name, function in globals().items() if name.startswith("test_")}
-    selected = sys.argv[3:] or list(tests)
-    failed = False
+def run(name, function, aegisub, bridge):
     with tempfile.TemporaryDirectory() as directory:
-        env = Environment(sys.argv[1], sys.argv[2], directory)
+        env = Environment(aegisub, bridge, directory)
+        start = time.time()
         try:
-            for name in selected:
-                start = time.time()
-                try:
-                    tests[name](env)
-                    print(f"ok      {name} ({time.time() - start:.1f} s)", flush=True)
-                except Exception as error:
-                    failed = True
-                    # The first frame is this function, and the second one the test
-                    where = error.__traceback__.tb_next or error.__traceback__
-                    print(f"FAILED  {name}, line {where.tb_lineno}: {type(error).__name__}: {str(error)[:2000]}", flush=True)
-                finally:
-                    env.stop()
+            function(env)
+            print(f"ok      {name} ({time.time() - start:.1f} s)", flush=True)
+            return True
+        except Exception as error:
+            # The first frame is this function, and the second one the test
+            where = error.__traceback__.tb_next or error.__traceback__
+            print(f"FAILED  {name}, line {where.tb_lineno}: {type(error).__name__}: {str(error)[:2000]}", flush=True)
+            return False
         finally:
             env.close()
-    return failed
+
+
+def main():
+    tests = {name[5:]: function for name, function in globals().items() if name.startswith("test_")}
+    aegisub, bridge, *selected = sys.argv[1:]
+    # Each test has its own profile and display, so they can run at the same time
+    with concurrent.futures.ThreadPoolExecutor(4) as executor:
+        results = [executor.submit(run, name, tests[name], aegisub, bridge) for name in selected or tests]
+        return not all(result.result() for result in results)
 
 
 if __name__ == "__main__":
