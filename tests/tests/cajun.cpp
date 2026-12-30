@@ -25,6 +25,9 @@
 #include <libaegisub/cajun/elements.h>
 #include <libaegisub/cajun/visitor.h>
 
+#include <limits>
+#include <sstream>
+
 class lagi_cajun : public libagi { };
 
 TEST(lagi_cajun, CastNonConst) {
@@ -281,4 +284,106 @@ TEST(lagi_cajun, bool_roundtrips) {
 
 TEST(lagi_cajun, null_roundtrips) {
 	EXPECT_STREQ("null", roundtrip_test("null").c_str());
+}
+
+namespace {
+std::string read_string(const char *in) {
+	std::istringstream iss(in);
+	json::UnknownElement ele;
+	json::Reader::Read(ele, iss);
+	return static_cast<json::String const&>(ele);
+}
+
+template<typename T>
+std::string write_line(T const& value) {
+	std::ostringstream oss;
+	agi::JsonWriter::WriteLine(value, oss);
+	return oss.str();
+}
+}
+
+TEST(lagi_cajun, unicode_escapes_are_decoded_to_utf8) {
+	EXPECT_EQ("A", read_string(R"("\u0041")"));
+	EXPECT_EQ("\xC3\xA9", read_string(R"("\u00e9")"));
+	EXPECT_EQ("\xC3\xA9", read_string(R"("\u00E9")"));
+	EXPECT_EQ("a\xE3\x81\x82z", read_string(R"("a\u3042z")"));
+	EXPECT_EQ(std::string("a\0b", 3), read_string(R"("a\u0000b")"));
+}
+
+TEST(lagi_cajun, surrogate_pairs_are_combined) {
+	EXPECT_EQ("\xF0\x9F\x98\x80", read_string(R"("\ud83d\ude00")"));
+}
+
+TEST(lagi_cajun, lone_surrogates_become_replacement_characters) {
+	const std::string fffd = "\xEF\xBF\xBD";
+	EXPECT_EQ(fffd, read_string(R"("\ud83d")"));
+	EXPECT_EQ(fffd, read_string(R"("\ude00")"));
+	EXPECT_EQ(fffd + "x", read_string(R"("\ud83dx")"));
+	EXPECT_EQ(fffd + "\n", read_string(R"("\ud83d\n")"));
+	EXPECT_EQ(fffd + "A", read_string(R"("\ud83d\u0041")"));
+	EXPECT_EQ(fffd + "\xF0\x9F\x98\x80", read_string(R"("\ud83d\ud83d\ude00")"));
+}
+
+TEST(lagi_cajun, malformed_unicode_escapes_are_rejected) {
+	for (auto str : {R"("\u")", R"("\u12")", R"("\u12g4")", R"("\u-123")", R"("\u123)", R"("\ud83d\u12")"})
+		EXPECT_THROW(read_string(str), json::Exception) << str;
+}
+
+TEST(lagi_cajun, line_is_compact) {
+	json::Array array;
+	array.push_back(1);
+	array.push_back("two");
+	array.push_back(json::Null());
+	json::Object obj;
+	obj["array"] = std::move(array);
+	obj["empty array"] = json::Array();
+	obj["empty object"] = json::Object();
+	obj["flag"] = true;
+	EXPECT_EQ(R"({"array":[1,"two",null],"empty array":[],"empty object":{},"flag":true})", write_line(obj));
+}
+
+TEST(lagi_cajun, line_escapes_control_characters) {
+	EXPECT_EQ(R"("\"\\\b\f\n\r\t")", write_line(std::string("\"\\\b\f\n\r\t")));
+	EXPECT_EQ(R"("\u0000\u0001\u001b\u001f )" "\x7F\"", write_line(std::string("\0\x01\x1b\x1f \x7F", 6)));
+}
+
+TEST(lagi_cajun, line_is_always_valid_utf8) {
+	const std::string fffd = "\xEF\xBF\xBD";
+	EXPECT_EQ("\"\xC3\xA9\xE3\x81\x82\xF0\x9F\x98\x80\"", write_line(std::string("\xC3\xA9\xE3\x81\x82\xF0\x9F\x98\x80")));
+	EXPECT_EQ("\"a" + fffd + "b\"", write_line(std::string("a\xFF" "b")));
+	EXPECT_EQ("\"a" + fffd + "\"", write_line(std::string("a\xE3\x81")));
+	EXPECT_EQ("\"" + fffd + "\\n\"", write_line(std::string("\xC3\n")));
+}
+
+TEST(lagi_cajun, line_writes_numbers) {
+	EXPECT_EQ("-9223372036854775808", write_line(std::numeric_limits<int64_t>::min()));
+	EXPECT_EQ("1.0", write_line(1.0));
+	EXPECT_EQ("-0.5", write_line(-0.5));
+	for (double d : {0.1, 1.0 / 3, 23.976023976023978, 1e300, 1e-300, 1e20, 123456789012345680.0}) {
+		std::istringstream iss(write_line(d));
+		json::UnknownElement ele;
+		json::Reader::Read(ele, iss);
+		EXPECT_EQ(d, static_cast<json::Double const&>(ele)) << iss.str();
+	}
+}
+
+TEST(lagi_cajun, line_writes_non_finite_numbers_as_null) {
+	EXPECT_EQ("null", write_line(std::numeric_limits<double>::infinity()));
+	EXPECT_EQ("null", write_line(-std::numeric_limits<double>::infinity()));
+	EXPECT_EQ("null", write_line(std::numeric_limits<double>::quiet_NaN()));
+}
+
+TEST(lagi_cajun, line_roundtrips_strings) {
+	std::string all("{\\pos(1,2)}\\N\"", 14);
+	for (int c = 0; c < 0x80; ++c) all += static_cast<char>(c);
+	all += "\xE7\xA5\xA5\xE5\xAD\x90 \xF0\x9F\x98\x80";
+	EXPECT_EQ(all, read_string(write_line(all).c_str()));
+}
+
+TEST(lagi_cajun, indented_strings_keep_their_bytes) {
+	json::Array array;
+	array.push_back(std::string("\x1B\xFF\xC3\xA9\t"));
+	std::ostringstream oss;
+	agi::JsonWriter::Write(array, oss);
+	EXPECT_EQ("[\n\t\"\x1B\xFF\xC3\xA9\\t\"\n]", oss.str());
 }

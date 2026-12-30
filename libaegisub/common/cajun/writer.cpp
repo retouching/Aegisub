@@ -18,8 +18,21 @@
 
 #include <cmath>
 #include <iomanip>
+#include <limits>
+#include <unicode/utf8.h>
 
 namespace agi {
+void JsonWriter::NewElement(bool first) {
+	if (!first) ostr << ',';
+	if (!line) ostr << '\n' << indent;
+}
+
+void JsonWriter::Close(char bracket) {
+	indent.pop_back();
+	if (!line) ostr << '\n' << indent;
+	ostr << bracket;
+}
+
 void JsonWriter::Visit(json::Array const& array) {
 	if (array.empty()) {
 		ostr << "[]";
@@ -27,19 +40,17 @@ void JsonWriter::Visit(json::Array const& array) {
 	}
 
 	indent += '\t';
-	ostr << "[\n";
+	ostr << '[';
 
 	bool first = true;
 	for (auto const& entry : array) {
-		if (!first) ostr << ",\n";
+		NewElement(first);
 		first = false;
 
-		ostr << indent;
 		Visit(entry);
 	}
 
-	indent.pop_back();
-	ostr << '\n' << indent << ']';
+	Close(']');
 }
 
 void JsonWriter::Visit(json::Object const& object) {
@@ -49,35 +60,44 @@ void JsonWriter::Visit(json::Object const& object) {
 	}
 
 	indent += '\t';
-	ostr << "{\n";
+	ostr << '{';
 
 	bool first = true;
 	for (auto const& entry : object) {
-		if (!first) ostr << ",\n";
+		NewElement(first);
 		first = false;
 
-		ostr << indent;
 		Visit(entry.first);
-		ostr << " : ";
+		ostr << (line ? ":" : " : ");
 		Visit(entry.second);
 	}
 
-	indent.pop_back();
-	ostr << '\n' << indent << '}';
+	Close('}');
 }
 
 void JsonWriter::Visit(double d) {
-	ostr << std::setprecision(20) << d;
+	if (line && !std::isfinite(d)) {
+		ostr << "null";
+		return;
+	}
 
+	ostr << std::setprecision(line ? std::numeric_limits<double>::max_digits10 : 20) << d;
+
+	// Keep integral values recognizable as doubles, unless they are written
+	// with an exponent, which can't be followed by a fractional part
 	double unused;
-	if (!std::modf(d, &unused))
+	if (!std::modf(d, &unused) && !(line && std::abs(d) >= 1e17))
 		ostr << ".0";
 }
 
 void JsonWriter::Visit(std::string const& str) {
 	ostr << '"';
 
-	for (auto c : str) {
+	for (size_t i = 0; i < str.size(); ) {
+		size_t start = i;
+		UChar32 c;
+		U8_NEXT(str.data(), i, str.size(), c);
+
 		switch (c) {
 			case '"':  ostr << "\\\""; break;
 			case '\\': ostr << "\\\\"; break;
@@ -86,7 +106,14 @@ void JsonWriter::Visit(std::string const& str) {
 			case '\n': ostr << "\\n";  break;
 			case '\r': ostr << "\\r";  break;
 			case '\t': ostr << "\\t";  break;
-			default:   ostr << c;      break;
+			default:
+				if (line && c < 0)
+					ostr << "\xEF\xBF\xBD"; // U+FFFD
+				else if (line && c < 0x20)
+					ostr << "\\u00" << (c < 0x10 ? '0' : '1') << "0123456789abcdef"[c % 16];
+				else
+					ostr.write(str.data() + start, i - start);
+				break;
 		}
 	}
 

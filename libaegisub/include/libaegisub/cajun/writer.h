@@ -18,6 +18,7 @@
 
 #include "visitor.h"
 
+#include <locale>
 #include <ostream>
 #include <string>
 
@@ -26,8 +27,15 @@ namespace agi {
 class JsonWriter final : json::ConstVisitor {
 	std::ostream &ostr;
 	std::string indent;
+	/// Write everything on a single line
+	bool line;
 
-	JsonWriter(std::ostream &ostr) : ostr(ostr) { }
+	/// Start a new element of an array or object
+	void NewElement(bool first);
+	/// Write the closing bracket of a non-empty array or object
+	void Close(char bracket);
+
+	JsonWriter(std::ostream &ostr, bool line) : ostr(ostr), line(line) { }
 
 	void Visit(json::Array const& array) override;
 	void Visit(bool boolean) override;
@@ -41,7 +49,18 @@ class JsonWriter final : json::ConstVisitor {
 public:
 	template <typename T>
 	static void Write(T const& value, std::ostream& ostr) {
-		JsonWriter(ostr).Visit(value);
+		JsonWriter(ostr, false).Visit(value);
+		ostr.flush();
+	}
+
+	/// Write a value on a single line of strictly valid JSON, without the
+	/// final newline: control characters are escaped, invalid UTF-8 is
+	/// replaced with U+FFFD, and infinities and NaN are written as null
+	template <typename T>
+	static void WriteLine(T const& value, std::ostream& ostr) {
+		auto locale = ostr.imbue(std::locale::classic());
+		JsonWriter(ostr, true).Visit(value);
+		ostr.imbue(locale);
 		ostr.flush();
 	}
 };

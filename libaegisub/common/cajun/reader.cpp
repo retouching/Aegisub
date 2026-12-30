@@ -11,12 +11,13 @@ Author: Terry Caton
 #include <algorithm>
 #include <boost/interprocess/streams/bufferstream.hpp>
 #include <cassert>
+#include <unicode/utf16.h>
+#include <unicode/utf8.h>
 
 /*
 
 TODO:
 * better documentation
-* unicode character decoding
 
 */
 
@@ -202,12 +203,60 @@ void Reader::MatchExpectedString(std::string const& sExpected, InputStream& inpu
 void Reader::MatchString(std::string& string, InputStream& inputStream) {
 	MatchExpectedString("\"", inputStream);
 
+	auto append = [&](UChar32 codepoint) {
+		char buffer[U8_MAX_LENGTH];
+		int length = 0;
+		U8_APPEND_UNSAFE(buffer, length, codepoint);
+		string.append(buffer, length);
+	};
+
+	auto readCodeUnit = [&] {
+		int value = 0;
+		for (int i = 0; i < 4; ++i) {
+			int digit = inputStream.EOS() ? EOF : inputStream.Get();
+			if (digit >= '0' && digit <= '9')
+				value = value * 16 + digit - '0';
+			else if (digit >= 'a' && digit <= 'f')
+				value = value * 16 + digit - 'a' + 10;
+			else if (digit >= 'A' && digit <= 'F')
+				value = value * 16 + digit - 'A' + 10;
+			else
+				throw ScanException("Expected four hexadecimal digits after \\u", inputStream.GetLocation());
+		}
+		return value;
+	};
+
+	const UChar32 replacementCharacter = 0xFFFD;
+	// First half of a surrogate pair whose second half is yet to come
+	int leadSurrogate = 0;
+	auto flushLeadSurrogate = [&] {
+		if (leadSurrogate) append(replacementCharacter);
+		leadSurrogate = 0;
+	};
+
 	while (!inputStream.EOS() && inputStream.Peek() != '"') {
 		char c = inputStream.Get();
 
 		// escape?
 		if (c == '\\' && !inputStream.EOS()) { // shouldn't have reached the end yet
 			c = inputStream.Get();
+			if (c == 'u') {
+				int unit = readCodeUnit();
+				if (leadSurrogate && U16_IS_TRAIL(unit)) {
+					append(U16_GET_SUPPLEMENTARY(leadSurrogate, unit));
+					leadSurrogate = 0;
+					continue;
+				}
+
+				flushLeadSurrogate();
+				if (U16_IS_LEAD(unit))
+					leadSurrogate = unit;
+				else
+					append(U16_IS_TRAIL(unit) ? replacementCharacter : unit);
+				continue;
+			}
+
+			flushLeadSurrogate();
 			switch (c) {
 				case '/':  string.push_back('/');  break;
 				case '"':  string.push_back('"');  break;
@@ -217,15 +266,16 @@ void Reader::MatchString(std::string& string, InputStream& inputStream) {
 				case 'n':  string.push_back('\n'); break;
 				case 'r':  string.push_back('\r'); break;
 				case 't':  string.push_back('\t'); break;
-				case 'u':  // TODO: what do we do with this?
 				default:
 					throw ScanException(std::string("Unrecognized escape sequence found in string: \\") + c, inputStream.GetLocation());
 			}
 		}
 		else {
+			flushLeadSurrogate();
 			string.push_back(c);
 		}
 	}
+	flushLeadSurrogate();
 
 	// eat the last '"' that we hopefully just peeked
 	MatchExpectedString("\"", inputStream);
