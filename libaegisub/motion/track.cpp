@@ -351,6 +351,8 @@ std::map<int, Track::Position> Track::Positions(double smooth) const {
 
 		auto a = it->second.transform(corners), b = next->second.transform(corners);
 		auto before = known.find(first - 1), after = known.find(next->first + 1);
+		// Positions given by hand aren't precise enough to tell its speed
+		if (by_hand) before = after = known.end();
 		for (int i = 1; i < length; ++i) {
 			double t = static_cast<double>(i) / length;
 			Quad quad;
@@ -360,7 +362,8 @@ std::map<int, Track::Position> Track::Positions(double smooth) const {
 				auto end = after != known.end() ? (after->second.transform(corners[corner]) - b[corner]) * length : straight;
 				quad[corner] = a[corner] + straight * (t * t * (3 - 2 * t)) + start * (t * (1 - t) * (1 - t)) + end * (t * t * (t - 1));
 			}
-			positions[first + i] = {Transform::FromQuads(corners, quad).value_or(it->second.transform), Source::Guessed, 0, 0};
+			auto transform = Transform::FromQuads(corners, quad).value_or(it->second.transform);
+			positions[first + i] = by_hand ? Position{transform, Source::Given} : Position{transform, Source::Guessed, 0, 0};
 		}
 	}
 	if (smooth <= 0) return positions;

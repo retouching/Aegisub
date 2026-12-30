@@ -60,6 +60,8 @@ public:
 		/// Frame in which the points above are
 		int reference = 0;
 		int first_frame = 0, last_frame = 0;
+		/// Only go from one given position to the next, without looking at the video
+		bool by_hand = false;
 		agi::motion::Follower::Options options;
 	};
 
@@ -109,6 +111,7 @@ private:
 	/// Something about an object has changed, or it was deleted
 	agi::signal::Signal<int> AnnounceChanged;
 
+	Object& Create(Settings settings);
 	void Add(int id, int anchor, int direction, int count);
 	void StartNext();
 	void RequestFrames();
@@ -126,7 +129,14 @@ public:
 	/// @return ID of the new object
 	int Track(Settings settings);
 
+	/// Tell where something is, instead of following it
+	/// @param where Transformations from the reference frame, for each track, in
+	/// some of the frames
+	/// @return ID of the new object
+	int Place(Settings settings, std::map<int, std::vector<agi::motion::Transform>> const& where);
+
 	/// Tell where something really is in a frame, and follow it again from there
+	/// unless it is placed by hand
 	/// @param transforms From the reference frame, for each track
 	void Correct(int id, int frame, std::vector<agi::motion::Transform> transforms);
 

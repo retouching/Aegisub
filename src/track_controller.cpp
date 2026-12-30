@@ -220,7 +220,7 @@ std::vector<std::map<int, Track::Position>> TrackController::Object::Positions()
 	return ret;
 }
 
-int TrackController::Track(Settings settings) {
+TrackController::Object& TrackController::Create(Settings settings) {
 	auto provider = c->project->VideoProvider();
 	Object object;
 	object.id = ++last_id;
@@ -239,18 +239,42 @@ int TrackController::Track(Settings settings) {
 			object.tracks.push_back({{square.begin(), square.end()}, {}});
 		}
 	}
-	for (auto& track : object.tracks) track.anchors[set.reference] = {};
+	for (auto& track : object.tracks) {
+		track.anchors[set.reference] = {};
+		track.by_hand = set.by_hand;
+	}
+	return objects[object.id] = std::move(object);
+}
 
-	int id = object.id, reference = set.reference, first = set.first_frame, last = set.last_frame;
-	objects[id] = std::move(object);
+int TrackController::Track(Settings settings) {
+	int reference = settings.reference, first = settings.first_frame, last = settings.last_frame;
+	int id = Create(std::move(settings)).id;
 	Add(id, reference, 1, last - reference);
 	if (first < reference) Add(id, reference, -1, reference - first);
 	StartNext();
 	return id;
 }
 
+int TrackController::Place(Settings settings, std::map<int, std::vector<Transform>> const& where) {
+	settings.by_hand = true;
+	settings.first_frame = where.begin()->first;
+	settings.last_frame = where.rbegin()->first;
+	auto& object = Create(std::move(settings));
+	for (auto const& [frame, transforms] : where) {
+		for (size_t i = 0; i < object.tracks.size(); ++i) object.tracks[i].anchors[frame] = {transforms[i], {}, {}};
+	}
+	Changed(object.id);
+	return object.id;
+}
+
 void TrackController::Correct(int id, int frame, std::vector<Transform> transforms) {
 	auto& object = objects.at(id);
+	if (object.settings.by_hand) {
+		for (size_t i = 0; i < object.tracks.size(); ++i) object.tracks[i].anchors[frame] = {transforms[i], {}, {}};
+		object.settings.first_frame = std::min(object.settings.first_frame, frame);
+		object.settings.last_frame = std::max(object.settings.last_frame, frame);
+		return Changed(id);
+	}
 	object.error.clear();
 	StopBefore(id, frame);
 	int first = object.settings.first_frame, last = object.settings.last_frame;

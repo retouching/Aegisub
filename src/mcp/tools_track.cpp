@@ -81,11 +81,12 @@ std::vector<Point> GetPoints(std::vector<double> const& numbers, std::string con
 	return points;
 }
 
-Object& FindTrack(Request const& request) {
-	int id = *request.Get<int>("id");
+Object& FindTrack(Request const& request, int id) {
 	if (auto object = request.c->trackController->Find(id)) return *object;
 	throw ToolError(agi::format("There is no track %d. Use list_tracks to see those there are.", id));
 }
+
+Object& FindTrack(Request const& request) { return FindTrack(request, *request.Get<int>("id")); }
 
 /// Check that the video is still the one which was tracked
 void CheckVideo(agi::Context *c, Object const& object) {
@@ -146,7 +147,15 @@ json::Object Summary(Object const& object, std::vector<Positions> const& all) {
 	bool region = object.settings.kind == Kind::Region;
 	ret["kind"] = region ? "region" : "points";
 	if (region) ret["model"] = Name(object.settings.model);
-	ret["given_in_frame"] = object.settings.reference;
+	auto const& anchors = object.tracks[0].anchors;
+	if (object.settings.by_hand) {
+		std::vector<int> given;
+		for (auto const& [frame, anchor] : anchors) given.push_back(frame);
+		ret["by_hand"] = true;
+		ret["given_in_frames"] = Ranges(given);
+	}
+	else
+		ret["given_in_frame"] = object.settings.reference;
 	if (object.Running()) {
 		ret["state"] = "running";
 		ret["progress"] = agi::format("%d of %d frames", object.done, object.total);
@@ -156,8 +165,7 @@ json::Object Summary(Object const& object, std::vector<Positions> const& all) {
 	if (!object.error.empty()) ret["error"] = object.error;
 	if (object.smooth > 0) ret["smoothed_over_frames"] = object.smooth;
 
-	auto const& anchors = object.tracks[0].anchors;
-	if (anchors.size() > 1) {
+	if (anchors.size() > 1 && !object.settings.by_hand) {
 		std::vector<int> corrected;
 		for (auto const& [frame, anchor] : anchors) {
 			if (frame != object.settings.reference) corrected.push_back(frame);
@@ -169,6 +177,7 @@ json::Object Summary(Object const& object, std::vector<Positions> const& all) {
 	auto const& positions = all[0];
 	ret["first_frame"] = positions.begin()->first;
 	ret["last_frame"] = positions.rbegin()->first;
+	if (object.settings.by_hand) return ret;
 	auto end = [&](const char *name, int frame, int wanted, Follower::Reason reason) {
 		if (frame == wanted || object.Running() || reason == Follower::Reason::None) return;
 		ret[name] = agi::format("Frame %d is the last one it was found in, as %s.", frame, Describe(reason));
@@ -338,6 +347,53 @@ void TrackPoints(std::shared_ptr<Request> const& request) {
 	Start(request, std::move(settings));
 }
 
+json::Object PlaceTrack(Request& request) {
+	auto c = request.c;
+	Scale scale(c);
+	std::map<int, std::vector<Point>> where;
+	TrackController::Settings settings;
+	settings.name = request.Get<std::string>("name").value_or("");
+	for (json::Object const& position : static_cast<json::Array const&>(*agi::json_util::find(request.Arguments(), "positions"))) {
+		int frame = CheckFrame(c, *GetArgument<int>(position, "frame"));
+		auto points = GetPoints(*GetArgument<std::vector<double>>(position, "points"), "points", scale);
+		if (where.empty()) {
+			settings.reference = frame;
+			settings.points = points;
+		}
+		if (points.size() != settings.points.size())
+			throw ToolError(agi::format("There are %d points in frame %d, but %d in frame %d. It needs the same ones in each frame.",
+				points.size(), frame, settings.points.size(), settings.reference));
+		if (!where.emplace(frame, std::move(points)).second)
+			throw ToolError(agi::format("Frame %d is there twice.", frame));
+	}
+	if (where.rbegin()->first - where.begin()->first > 20000)
+		throw ToolError("That is too many frames.");
+
+	// The four corners of something flat tell its perspective. Anything else
+	// can change its shape.
+	std::map<int, std::vector<Transform>> transforms;
+	auto quad = [](std::vector<Point> const& points) { return agi::motion::Quad{points[0], points[1], points[2], points[3]}; };
+	bool flat = settings.points.size() == 4 && std::ranges::all_of(where, [&](auto const& each) {
+		return agi::motion::IsConvex(quad(each.second), quad(settings.points));
+	});
+	for (auto const& [frame, points] : where) {
+		auto& each = transforms[frame];
+		if (flat) {
+			auto transform = Transform::FromQuads(quad(settings.points), quad(points));
+			if (!transform) throw ToolError(agi::format("The points of frame %d can't be the corners of something flat.", frame));
+			each.push_back(*transform);
+		}
+		else {
+			for (size_t i = 0; i < points.size(); ++i) each.push_back(Transform::Translation(points[i] - settings.points[i]));
+		}
+	}
+	settings.kind = flat ? Kind::Region : Kind::Points;
+	settings.model = Model::Perspective;
+	settings.point_size = std::max(21., Video(c).GetHeight() / 36.);
+	int id = c->trackController->Place(std::move(settings), transforms);
+	return JsonResult(Summary(*c->trackController->Find(id)));
+}
+
 json::Object ListTracks(Request& request) {
 	json::Array tracks;
 	for (auto const& [id, object] : request.c->trackController->Objects()) tracks.push_back(Summary(object));
@@ -454,6 +510,7 @@ void DrawOutline(agi::Image& image, Object const& object, std::vector<Positions>
 	}
 	for (size_t i = 0; i < points.size(); ++i) {
 		auto shade = color(all[i].at(frame));
+		if (object.settings.by_hand && points.size() > 2) line(points[i], points[(i + 1) % points.size()], shade);
 		double size = 5 / unit;
 		line(points[i] - Point{size, 0}, points[i] + Point{size, 0}, shade);
 		line(points[i] - Point{0, size}, points[i] + Point{0, size}, shade);
@@ -582,7 +639,7 @@ void CorrectTrack(std::shared_ptr<Request> const& request) {
 	auto& object = FindTrack(*request);
 	CheckVideo(c, object);
 	int frame = CheckFrame(c, *request->Get<int>("frame"));
-	if (frame < object.settings.first_frame || frame > object.settings.last_frame)
+	if (!object.settings.by_hand && (frame < object.settings.first_frame || frame > object.settings.last_frame))
 		throw ToolError(agi::format("Frame %d isn't within those to look at, %d to %d.", frame, object.settings.first_frame, object.settings.last_frame));
 
 	Scale scale(c);
@@ -699,11 +756,40 @@ line_follower::Motion GetMotion(Object const& object, int placed, std::optional<
 	return motion;
 }
 
+/// Get a track which is done, to use where it goes
+Object const& GetFinished(Request const& request, int id) {
+	auto& object = FindTrack(request, id);
+	CheckVideo(request.c, object);
+	if (object.Running()) throw ToolError(agi::format("Track %d isn't done yet. Use get_track to wait for it.", id));
+	return object;
+}
+
+/// Get the shapes which hide lines, or outside of which they are hidden
+std::optional<line_follower::Mask> GetMask(Request const& request) {
+	auto behind = request.Get<std::vector<int>>("behind"), inside = request.Get<std::vector<int>>("inside");
+	if (!behind && !inside) return {};
+	if (behind && inside) throw ToolError("Give either behind or inside, as a line can only have one clip.");
+
+	auto& video = Video(request.c);
+	line_follower::Mask mask{.inside = !!inside, .polygons = {}};
+	for (int id : inside ? *inside : *behind) {
+		auto const& object = GetFinished(request, id);
+		if (object.settings.points.size() < 3) throw ToolError(agi::format("Track %d has no outline, as it needs at least 3 points for that.", id));
+		auto all = object.Positions();
+		for (auto const& [frame, position] : all[0]) {
+			auto points = PointsAt(object, all, frame);
+			auto bounds = GetBounds(points);
+			if (bounds.right > 0 && bounds.bottom > 0 && bounds.left < video.GetWidth() && bounds.top < video.GetHeight())
+				mask.polygons[frame].push_back(std::move(points));
+		}
+	}
+	return mask;
+}
+
 json::Object ApplyTrack(Request& request) {
 	auto c = request.c;
-	auto& object = FindTrack(request);
-	CheckVideo(c, object);
-	if (object.Running()) throw ToolError("This is still being tracked. Use get_track to wait for it.");
+	auto id = request.Get<int>("id");
+	auto object = id ? &GetFinished(request, *id) : nullptr;
 
 	auto lines = InScriptOrder(request.FindLines(*request.Get<std::vector<int>>("ids")));
 	auto& all_copies = c->trackController->Copies();
@@ -721,9 +807,29 @@ json::Object ApplyTrack(Request& request) {
 	options.move_clip = request.Get<bool>("move_clip").value_or(true);
 	options.use_move = request.Get<bool>("use_move").value_or(true);
 	options.tolerance = request.Get<double>("tolerance").value_or(options.tolerance);
-	bool drawings = object.settings.kind == Kind::Points && object.settings.points.size() > 1;
+	options.mask = GetMask(request);
+	if (!object && !options.mask) throw ToolError("Give the id of what to follow, or behind or inside for lines which stay where they are.");
+	bool drawings = object && object->settings.kind == Kind::Points && object->settings.points.size() > 1;
 	auto bend = request.Get<bool>("bend");
-	auto motion = GetMotion(object, request.Get<int>("placed_frame").value_or(object.settings.reference), model, bend.value_or(drawings));
+
+	auto const& timecodes = c->project->Timecodes();
+	auto frames_of = [&](AssDialogue const *line) {
+		return std::pair(timecodes.FrameAtTime(line->Start, agi::vfr::START), timecodes.FrameAtTime(line->End, agi::vfr::END));
+	};
+	line_follower::Motion motion;
+	if (object)
+		motion = GetMotion(*object, request.Get<int>("placed_frame").value_or(object->settings.reference), model, bend.value_or(drawings));
+	else {
+		int last_frame = Video(c).GetFrameCount() - 1;
+		for (auto line : lines) {
+			auto [first, last] = frames_of(line);
+			for (int frame = std::max(first, 0); frame <= std::min(last, last_frame); ++frame) motion.transforms.try_emplace(frame);
+		}
+	}
+	// There is nothing to see in the frames without the shape
+	if (options.mask && options.mask->inside)
+		std::erase_if(motion.transforms, [&](auto const& each) { return !options.mask->polygons.contains(each.first); });
+	if (motion.transforms.empty()) throw ToolError("There is no frame in which these lines could be seen. Nothing was changed.");
 
 	// Make everything first, so that an error changes nothing
 	std::vector<line_follower::Result> results;
@@ -737,8 +843,7 @@ json::Object ApplyTrack(Request& request) {
 			throw ToolError(agi::format("Line %d isn't shown in the frames which were tracked, %d to %d. Nothing was changed.",
 				line->Id, motion.transforms.begin()->first, motion.transforms.rbegin()->first));
 
-		auto const& timecodes = c->project->Timecodes();
-		int first = timecodes.FrameAtTime(line->Start, agi::vfr::START), last = timecodes.FrameAtTime(line->End, agi::vfr::END);
+		auto [first, last] = frames_of(line);
 		if (first < motion.transforms.begin()->first || last > motion.transforms.rbegin()->first)
 			notes.insert(agi::format("Line %d is shown in frames %d to %d, but its copies only are in those which were tracked.", line->Id, first, last));
 		notes.insert(made.notes.begin(), made.notes.end());
@@ -798,6 +903,7 @@ json::Object ApplyTrack(Request& request) {
 void AddTrackTools(ToolMap& tools) {
 	tools["track_region"] = TrackRegion;
 	tools["track_points"] = TrackPoints;
+	tools["place_track"] = Immediate(PlaceTrack);
 	tools["list_tracks"] = Immediate(ListTracks);
 	tools["get_track"] = GetTrack;
 	tools["view_track"] = ViewTrack;

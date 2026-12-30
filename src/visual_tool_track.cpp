@@ -53,16 +53,6 @@ Point GetCenter(Object const& object) {
 
 double Cross(Point a, Point b) { return a.x * b.y - a.y * b.x; }
 
-/// Is this what a rectangle can look like, seen from the same side as another?
-bool IsConvex(Quad const& quad, Quad const& other) {
-	double side = Area(other);
-	for (size_t i = 0; i < 4; ++i) {
-		auto a = quad[(i + 1) % 4] - quad[i], b = quad[(i + 2) % 4] - quad[(i + 1) % 4];
-		if (Cross(a, b) * side <= 0) return false;
-	}
-	return true;
-}
-
 /// Green where it is reliable, yellow where it is less so and red where it is
 /// guessed
 wxColour GetColor(Track::Position const& position) {
@@ -297,7 +287,7 @@ void VisualToolTrack::DrawStatus(Object const& object, bool known) {
 	if (frame_number < set.first_frame || frame_number > set.last_frame)
 		status = fmt_tl("Followed from frame %d to %d", set.first_frame, set.last_frame);
 	else if (!moved.empty())
-		status = _("Release to follow it from here");
+		status = set.by_hand ? _("Release to put it here") : _("Release to follow it from here");
 	else if (!known)
 		status = object.Running() ? _("Not there yet") : _("Lost. Move it to where it is.");
 	else {
@@ -312,6 +302,8 @@ void VisualToolTrack::DrawStatus(Object const& object, bool known) {
 			status = _("Hidden, guessed");
 		else if (object.tracks[0].anchors.contains(frame_number))
 			status = _("Given in this frame");
+		else if (set.by_hand)
+			status = _("Between two given positions");
 		else
 			status = fmt_tl("Confidence: %d%%", static_cast<int>(std::lround(confidence * 100)));
 	}
@@ -362,6 +354,11 @@ void VisualToolTrack::Draw() {
 		if (set.kind == Kind::Region) {
 			DrawPolygon(*object, set.points, transforms[0], get_color(0), 2);
 			for (auto const& hole : set.holes) DrawPolygon(*object, hole, transforms[0], get_color(0), 1);
+		}
+		else if (set.by_hand && set.points.size() > 2) {
+			auto points = set.points;
+			for (size_t i = 0; i < points.size(); ++i) points[i] = transforms[i](points[i]);
+			DrawPolygon(*object, points, Transform(), get_color(0), 2);
 		}
 		for (auto& handle : features) {
 			auto color = get_color(set.kind == Kind::Region ? 0 : handle.index);

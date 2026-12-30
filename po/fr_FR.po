@@ -7490,6 +7490,14 @@ msgid "Release to follow it from here"
 msgstr "Relâcher pour reprendre le suivi d'ici"
 
 #: src/visual_tool_track.cpp
+msgid "Release to put it here"
+msgstr "Relâcher pour le placer ici"
+
+#: src/visual_tool_track.cpp
+msgid "Between two given positions"
+msgstr "Entre deux positions données"
+
+#: src/visual_tool_track.cpp
 msgid "Not there yet"
 msgstr "Pas encore suivi jusqu'ici"
 

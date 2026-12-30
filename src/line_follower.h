@@ -43,6 +43,14 @@ struct Motion {
 	std::map<int, agi::motion::Deformation> deformations;
 };
 
+/// Shapes which hide a part of the line, or outside of which it is hidden
+struct Mask {
+	bool inside = false;
+	/// Polygons in each frame, in pixels of the video. All of the line can be
+	/// seen in the others.
+	std::map<int, std::vector<std::vector<agi::motion::Point>>> polygons;
+};
+
 struct Options {
 	/// Change the size of borders and shadows, and the strength of the blur
 	bool scale_borders = true;
@@ -53,6 +61,8 @@ struct Options {
 	bool use_move = true;
 	/// How far off it can then be, in the script's coordinates
 	double tolerance = .1;
+	/// Takes the place of the clip of the line
+	std::optional<Mask> mask = std::nullopt;
 };
 
 struct Result {

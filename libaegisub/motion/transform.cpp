@@ -140,4 +140,13 @@ Quad Corners(ass::Bounds const& bounds) {
 	return {{{bounds.left, bounds.top}, {bounds.right, bounds.top}, {bounds.right, bounds.bottom}, {bounds.left, bounds.bottom}}};
 }
 
+bool IsConvex(Quad const& quad, Quad const& other) {
+	double side = Area(other);
+	for (size_t i = 0; i < 4; ++i) {
+		auto a = quad[(i + 1) % 4] - quad[i], b = quad[(i + 2) % 4] - quad[(i + 1) % 4];
+		if ((a.x * b.y - a.y * b.x) * side <= 0) return false;
+	}
+	return true;
+}
+
 }

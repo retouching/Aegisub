@@ -938,6 +938,65 @@ def test_track(env):
     assert "isn't within" in fails(call, "track_points", points=[100, 100], frame=9, first_frame=0, last_frame=3)
 
 
+def test_place_track(env):
+    # The board goes straight, then faster
+    def motion(frame):
+        return similarity(1.2, 0, 90 + 2 * frame + max(0, frame - 10) * 3, 70 + frame)
+    video = SignVideo(env, motion, 21, 0, "similarity")
+    call = video.call
+    def corners(frame):
+        return [value for point in video.at(frame, (0, 0), (120, 0), (120, 60), (0, 60)) for value in point]
+
+    track = call("place_track", name="Board", positions=[{"frame": frame, "points": corners(frame)} for frame in (0, 20, 10)])
+    assert track["by_hand"] and track["kind"] == "region" and track["given_in_frames"] == "0, 10, 20" and "mean_confidence" not in track, track
+    frames = call("get_track", id=track["id"], count=100)["frames"]
+    assert [entry["frame"] for entry in frames] == list(range(21)) and not any("guessed" in entry for entry in frames), frames
+    for entry in frames:
+        assert math.dist((entry["x"], entry["y"]), video.at(entry["frame"], (60, 30))[0]) < .1, entry
+    video.track = track
+    assert len(video.apply(video.cover)) <= 21
+    video.check_cover()
+    # It isn't followed from a correction, which can also make it longer
+    call("correct_track", id=track["id"], frame=5, move_x=10)
+    xs = [entry["x"] for entry in call("get_track", id=track["id"], from_frame=4, to_frame=11, count=100)["frames"]]
+    assert abs(xs[1] - frames[5]["x"] - 10) < .1 and abs(xs[0] - frames[4]["x"] - 8) < .1 and abs(xs[7] - frames[11]["x"]) < .1, (xs, frames)
+
+    # Something whose shape changes passes in front of a line which stays there
+    call("delete_lines", ids=[line["id"] for line in call("list_lines")["lines"]])
+    line = call("draw_shape", first_frame=0, last_frame=20, tags="\\1c&H00FF00&",
+                shapes=[{"type": "rectangle", "x": 100, "y": 100, "width": 400, "height": 100}])["ids"][0]
+    def outline(x, height):
+        return [x, 50, x + 40, 50, x + 40, 100 + height, x + 20, 80 + height, x, 100 + height]
+    passing = call("place_track", positions=[{"frame": 4, "points": outline(-60, 60)}, {"frame": 16, "points": outline(660, 120)}])
+    assert passing["kind"] == "points", passing
+    def is_green(frame, x, y):
+        color = call("pick_colors", frame=frame, points=[{"x": x, "y": y}])["colors"][0]["hex"]
+        return int(color[3:5], 16) > 170 and int(color[1:3], 16) < 90
+    result = call("apply_track", ids=[line], behind=[passing["id"]])["lines"][0]
+    # It is out of the picture in the first and last ones
+    assert 10 < result["copies"] < 16, result
+    assert is_green(3, 320, 150) and is_green(18, 320, 150)
+    # At 300, 90 lower than its top
+    assert [is_green(10, x, 150) for x in (295, 305, 335, 345)] == [True, False, False, True]
+    assert [is_green(10, 320, y) for y in (165, 175)] == [False, True] and not is_green(10, 303, 185)
+    view(call, "view_track", id=passing["id"], frames=[10], zoom=False, show="all")
+    # Two of them which overlap, then the other way around
+    other = call("place_track", positions=[{"frame": frame, "points": [320, 60, 320, 160, 420, 160, 420, 60]} for frame in (0, 20)])["id"]
+    call("apply_track", ids=[line], behind=[passing["id"], other])
+    assert [is_green(10, x, 150) for x in (295, 305, 330, 345, 415, 425)] == [True, False, False, False, False, True]
+    assert call("apply_track", ids=[line], inside=[passing["id"]])["lines"][0]["copies"] <= 13
+    assert [is_green(10, x, 150) for x in (295, 305, 335, 345)] == [False, True, True, False] and not is_green(0, 320, 150)
+
+    assert "either" in fails(call, "apply_track", ids=[line], inside=[other], behind=[other])
+    assert "behind or inside" in fails(call, "apply_track", ids=[line])
+    point = call("place_track", positions=[{"frame": 0, "points": [5, 5]}, {"frame": 9, "points": [50, 5]}])["id"]
+    assert "no outline" in fails(call, "apply_track", ids=[line], behind=[point])
+    # Three corners in a row aren't those of something flat
+    assert call("place_track", positions=[{"frame": frame, "points": [0, 0, 50, 0, 90, 0, 50, 40]} for frame in (0, 9)])["kind"] == "points"
+    assert "same ones" in fails(call, "place_track", positions=[{"frame": 0, "points": [5, 5]}, {"frame": 9, "points": [50, 5, 6, 6]}])
+    assert "twice" in fails(call, "place_track", positions=[{"frame": 0, "points": [5, 5]}, {"frame": 0, "points": [50, 5]}])
+
+
 def test_show_track(env):
     video = SignVideo(env, lambda frame: similarity(1, 0, 80 + 3 * frame, 60 + frame), 25, 0, "perspective")
     call, id = video.call, video.track["id"]

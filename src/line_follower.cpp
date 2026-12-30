@@ -384,6 +384,7 @@ public:
 				else if (tag.Name == "\\t" && tag.Params.size() == 4)
 					after += Animation(tag, time, shift, size, original, clip);
 				else if (tag.Name == "\\clip" || tag.Name == "\\iclip") {
+					if (options.mask) continue;
 					if (!options.move_clip) {
 						after += tag;
 						continue;
@@ -439,6 +440,19 @@ public:
 			clip->path.Transform([&](Point p) { return ToScript(bend(ToUnit(p))); });
 			end = FormatClip(*clip);
 		}
+		else if (options.mask) {
+			if (auto it = options.mask->polygons.find(frame); it != options.mask->polygons.end()) {
+				Clip shape;
+				shape.inverse = !options.mask->inside;
+				for (auto polygon : it->second) {
+					for (auto& p : polygon) p = ToScript(p * unit);
+					// Where they overlap, those in opposite directions would cancel out
+					if (agi::motion::Area(polygon) < 0) std::ranges::reverse(polygon);
+					shape.path.AddPolygon(polygon);
+				}
+				end = FormatClip(shape);
+			}
+		}
 		end += fade;
 		return text.insert(text.find('}'), end);
 	}
@@ -459,6 +473,7 @@ private:
 		double progress = Progress(tag, time);
 		std::string left;
 		for (auto const& animated : tag.Params[3].Get<AssDialogueBlockOverride *>()->Tags) {
+			if (options.mask && (animated.Name == "\\clip" || animated.Name == "\\iclip")) continue;
 			if (auto shape = state.Shape(animated.Name); !shape.empty()) {
 				State defaults(style);
 				for (auto member : shape) state.*member += (Value(animated, 0, defaults.*member) - state.*member) * progress;
@@ -577,6 +592,8 @@ Result Follow(agi::Context *c, AssDialogue const& line, Motion const& motion, Op
 		if (made->End > made->Start) result.lines.push_back(std::move(made));
 	}
 
+	if (options.mask && line.Text.get().find("clip(") != std::string::npos)
+		result.notes.push_back("A line can only have one clip: the one this line had is left out.");
 	if (options.bend && !follower.Bends())
 		result.notes.push_back("Only a line with a single drawing and no text can bend. This one follows as a whole.");
 	if (follower.Rows() > 1 && std::ranges::any_of(result.lines, [](auto const& made) { return made->Text.get().find("\\fax") != std::string::npos; }))

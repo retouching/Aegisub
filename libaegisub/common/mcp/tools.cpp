@@ -663,6 +663,21 @@ std::vector<Tool> MakeTools() {
 		})",
 		{"points"}));
 
+	tools.push_back(AppTool(ReadOnly, "place_track",
+		"Make a track by hand: tell where something is in some frames, as seen with view_frame, and it goes straight from one to "
+		"the next. Nothing is searched for in the video. Use it for what the other tools lose, for a movement of your own, or to "
+		"cut out what passes in front of a sign: draw the outline of a person or an object every few frames, then give this track "
+		"to apply_track in behind. More frames are needed where the speed or the shape changes. Check it with view_track, and "
+		"add or change frames with correct_track.",
+		R"({
+			"positions": {"type": "array", "minItems": 2, "maxItems": 2000, "description": "Where it is, in at least the first and last frames. Lines to move with it have to be placed on the first one given here", "items": {"type": "object", "properties": {
+				"frame": {"type": "integer", "description": "Video frame"},
+				"points": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 400, "description": "x1, y1, x2, y2..., in the script's coordinates, with the same points in the same order in each frame. One point is enough to follow a position, two tell the scale and rotation, and the four corners of something flat its perspective. For an outline, go around it"}
+			}, "required": ["frame", "points"]}},
+			"name": {"type": "string", "description": "Name to tell it apart from others"}
+		})",
+		{"positions"}));
+
 	tools.push_back(AppTool(ReadOnly, "list_tracks",
 		"List what was tracked and how it went.", "{}"));
 
@@ -704,7 +719,8 @@ std::vector<Tool> MakeTools() {
 
 	tools.push_back(AppTool(ReadOnly, "correct_track",
 		"Tell where something tracked really is in a frame, when view_track shows that it is off or it was lost. It is followed "
-		"again from there in both directions, up to the other frames where the position was given.",
+		"again from there in both directions, up to the other frames where the position was given. Something placed by hand "
+		"only goes through this position too.",
 		R"({
 			"id": {"type": "integer", "description": "ID of the track"},
 			"frame": {"type": "integer", "description": "Frame to correct"},
@@ -727,9 +743,12 @@ std::vector<Tool> MakeTools() {
 		"Make lines follow something tracked. Position them on the frame it was tracked from first, as they should look there. "
 		"They are replaced with copies of a frame each, or a few with \\move when it goes straight, and are kept as comments. "
 		"Rotation, perspective, scale, borders, clips, fades, animations and karaoke are taken care of. Use it again with the same "
-		"lines after a correction: the previous copies are replaced. Check it with view_track and show set to all.",
+		"lines after a correction: the previous copies are replaced. Check it with view_track and show set to all. "
+		"It can also hide lines behind something which passes in front of them, whether they move or not.",
 		R"({
-			"id": {"type": "integer", "description": "ID of the track"},
+			"id": {"type": "integer", "description": "ID of the track to follow. Without it, the lines stay where they are, and only behind or inside applies"},
+			"behind": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 20, "description": "IDs of tracks whose outlines are in front of the lines, which are hidden there: someone who walks past a sign, for instance. This replaces the clip of the lines"},
+			"inside": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 20, "description": "The other way around: the lines can only be seen inside these outlines, such as a window"},
 			"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "description": "IDs of the lines"},
 			"placed_frame": {"type": "integer", "description": "Frame in which the lines are at the right place. By default, the one it was tracked from"},
 			"model": {"type": "string", "enum": ["position", "similarity", "affine", "perspective"], "description": "What to follow: only its position, or also its scale and rotation, and so on. By default, all of it for a region, and similarity for points"},
@@ -741,7 +760,7 @@ std::vector<Tool> MakeTools() {
 			"keep_original": {"type": "boolean", "description": "Keep the lines as comments, which is the default. Otherwise they are deleted"},
 			)" EXPECTED_REVISION R"(
 		})",
-		{"id", "ids"}));
+		{"ids"}));
 
 	tools.push_back(AppTool(ReadOnly, "delete_track",
 		"Forget something tracked, or stop tracking it. Lines which follow it stay as they are.",

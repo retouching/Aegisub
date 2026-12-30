@@ -195,6 +195,8 @@ struct Track {
 
 	std::vector<Point> outline;
 	std::map<int, Anchor> anchors;
+	/// The anchors tell everything: it goes straight from one to the next
+	bool by_hand = false;
 
 	/// Get the position in each frame, starting with the one returned
 	/// @param smooth About how many frames to average, 0 not to

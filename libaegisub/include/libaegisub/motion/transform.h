@@ -81,4 +81,7 @@ ass::Bounds GetBounds(std::span<const Point> points);
 /// Get the corners of a rectangle, clockwise from the top left one
 Quad Corners(ass::Bounds const& bounds);
 
+/// Is this what a rectangle can look like, seen from the same side as another?
+bool IsConvex(Quad const& quad, Quad const& other);
+
 }
