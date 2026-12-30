@@ -54,6 +54,10 @@ libaegisub_src = [
     'common/mcp/session.cpp',
     'common/mcp/tools.cpp',
 
+    'motion/region_tracker.cpp',
+    'motion/track.cpp',
+    'motion/transform.cpp',
+
     'lua/modules.cpp',
     'lua/script_reader.cpp',
     'lua/utils.cpp',

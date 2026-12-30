@@ -43,6 +43,7 @@ tests_src = [
     'tests/mcp_bridge.cpp',
     'tests/mcp_session.cpp',
     'tests/mcp_tools.cpp',
+    'tests/motion.cpp',
     'tests/mru.cpp',
     'tests/option.cpp',
     'tests/path.cpp',
@@ -94,5 +95,12 @@ test_setup = custom_target('setup-test-data',
     command: setup_sh,
 )
 
-test('gtest main', runner, env: {'AEGISUB_TEST_DATA_DIR': meson.current_source_dir()}, depends: test_setup)
+tests_env = {'AEGISUB_TEST_DATA_DIR': meson.current_source_dir()}
+test('gtest main', runner, args: ['--gtest_filter=-lagi_motion.*'], env: tests_env, depends: test_setup)
+# These take longer than all others together, so run parts of them at the same time
+foreach part : range(4)
+    test('gtest motion @0@'.format(part + 1), runner, args: ['--gtest_filter=lagi_motion.*'],
+         env: tests_env + {'GTEST_TOTAL_SHARDS': '4', 'GTEST_SHARD_INDEX': part.to_string()},
+         depends: test_setup, timeout: 180)
+endforeach
 test('luajit-52', executable('luajit-52', 'tests/luajit_52.c', dependencies: luajit))
