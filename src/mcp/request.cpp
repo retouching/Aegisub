@@ -1,0 +1,93 @@
+// Copyright (c) 2026, Aegisub Sakiko Edition contributors
+//
+// Permission to use, copy, modify, and distribute this software for any
+// purpose with or without fee is hereby granted, provided that the above
+// copyright notice and this permission notice appear in all copies.
+//
+// THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+// WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+// MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+// ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+// WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+// ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+// OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+//
+// Aegisub Project http://www.aegisub.org/
+
+/// @file request.cpp
+/// @see request.h
+/// @ingroup mcp
+
+#include "request.h"
+
+#include "../ass_dialogue.h"
+#include "../ass_file.h"
+#include "../include/aegisub/context.h"
+
+#include <libaegisub/format.h>
+#include <libaegisub/json.h>
+
+#include <unordered_map>
+
+namespace mcp {
+
+Request::Request(agi::Context *c, agi::mcp::WindowServer::Call call, std::function<void ()> on_finish)
+: call(std::move(call))
+, on_finish(std::move(on_finish))
+, c(c)
+{
+}
+
+void Request::Finish(json::Object result) {
+	if (!on_finish) return;
+
+	if (!dialogs.empty()) {
+		json::Array list;
+		for (auto const& dialog : dialogs) {
+			json::Object entry;
+			entry["title"] = dialog.title;
+			if (!dialog.message.empty()) entry["message"] = dialog.message;
+			entry["answer"] = dialog.answer;
+			list.push_back(std::move(entry));
+		}
+		json::Object block;
+		block["type"] = "text";
+		block["text"] = "Aegisub opened these dialogs, which were answered without asking the user: " + agi::json_util::to_line(list);
+		static_cast<json::Array&>(result["content"]).push_back(std::move(block));
+	}
+
+	call.finish(std::move(result));
+	// This may be what keeps the request alive
+	auto callback = std::exchange(on_finish, nullptr);
+	callback();
+}
+
+void Request::Fail(std::string message) {
+	Finish(agi::mcp::TextResult(std::move(message), true));
+}
+
+std::vector<AssDialogue *> Request::FindLines(std::vector<int> const& ids) const {
+	std::unordered_map<int, AssDialogue *> by_id;
+	for (auto& line : c->ass->Events)
+		by_id.emplace(line.Id, &line);
+
+	std::vector<AssDialogue *> lines;
+	lines.reserve(ids.size());
+	for (int id : ids) {
+		auto it = by_id.find(id);
+		if (it == by_id.end())
+			throw ToolError(agi::format("There is no line with ID %d. It may have been deleted, or another file opened: get the current lines with list_lines.", id));
+		lines.push_back(it->second);
+	}
+	return lines;
+}
+
+ToolFunction Immediate(json::Object (*function)(Request&)) {
+	return [=](std::shared_ptr<Request> const& request) { request->Finish(function(*request)); };
+}
+
+json::Object JsonResult(json::Object const& data) {
+	return agi::mcp::TextResult(agi::json_util::to_line(data));
+}
+
+}

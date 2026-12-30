@@ -293,6 +293,10 @@
 		"Undo Levels" : 50
 	},
 
+	"MCP" : {
+		"Enabled" : false
+	},
+
 	"Path" : {
 		"Auto" : {
 			"Backup" : "?state/autoback",

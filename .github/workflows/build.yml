@@ -121,7 +121,8 @@ jobs:
             gmock-devel gtest-devel hunspell-devel libass-devel libicu-devel \
             libportal-gtk3-devel mesa-libGL-devel openal-soft-devel \
             pulseaudio-libs-devel uchardet-devel wxGTK-devel zlib-ng-compat-devel \
-            compat-lua compat-lua-devel luarocks unzip
+            compat-lua compat-lua-devel luarocks unzip \
+            dejavu-sans-fonts mesa-dri-drivers xorg-x11-server-Xvfb
           # For the automation tests. LuaJIT is Lua 5.1 to luarocks.
           luarocks --lua-version=5.1 install busted
 
@@ -140,8 +141,9 @@ jobs:
 
       - name: Test
         run: |
-          # The automation tests are only registered if busted is found
+          # These tests are only registered if busted and Xvfb are found
           meson test -C build --list | grep automation
+          meson test -C build --list | grep 'mcp app'
           meson test -C build --suite Aegisub --print-errorlogs
 
       - name: Package

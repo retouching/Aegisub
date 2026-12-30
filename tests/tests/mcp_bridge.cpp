@@ -60,12 +60,13 @@ protected:
 	boost::asio::io_context context{1};
 	boost::asio::executor_work_guard<boost::asio::io_context::executor_type> work = boost::asio::make_work_guard(context);
 	std::vector<std::string> sent;
+	std::function<void ()> launch;
 	std::unique_ptr<Bridge> bridge;
 	int next_id = 1;
 
 	void SetUp() override {
 		std::filesystem::remove_all(directory);
-		bridge = std::make_unique<Bridge>(context, directory, "1.0", [this](std::string message) { sent.push_back(std::move(message)); });
+		bridge = std::make_unique<Bridge>(context, directory, "1.0", [this](std::string message) { sent.push_back(std::move(message)); }, [this] { launch(); });
 	}
 
 	void TearDown() override {
@@ -180,6 +181,20 @@ TEST_F(lagi_mcp_bridge, several_windows) {
 	EXPECT_EQ(0u, first.Calls());
 	// Looking for windows leaves no connections behind
 	EXPECT_TRUE(WaitFor([&] { return first.connections == 0 && second.connections == 1; }));
+}
+
+TEST_F(lagi_mcp_bridge, launch) {
+	FakeAegisub old(directory, "10", "");
+	std::unique_ptr<FakeAegisub> aegisub;
+	launch = [&] { aegisub = std::make_unique<FakeAegisub>(directory, "11", ""); };
+	Call("launch_aegisub");
+	EXPECT_TRUE(Contains(Answer(), "Connected to window 11"));
+	Call("get_status");
+	EXPECT_TRUE(WaitFor([&] { return aegisub->Calls() == 1; }));
+
+	launch = [] { throw agi::EnvironmentError("Not found"); };
+	Call("launch_aegisub");
+	EXPECT_TRUE(Contains(Answer(), "Could not start Aegisub: Not found"));
 }
 
 TEST_F(lagi_mcp_bridge, cancel) {

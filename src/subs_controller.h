@@ -95,6 +95,10 @@ public:
 	/// Does the file have unsaved changes?
 	bool IsModified() const { return commit_id != saved_commit_id; };
 
+	/// Get a number which identifies the current content of the file. Undoing
+	/// a change brings back the number from before it.
+	int GetRevision() const { return commit_id; }
+
 	/// @brief Load from a file
 	/// @param file File name
 	/// @param charset Character set of file

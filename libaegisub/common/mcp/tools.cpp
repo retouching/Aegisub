@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace agi::mcp {
 namespace {
@@ -64,11 +65,52 @@ std::vector<Tool> MakeTools() {
 		R"({"id": {"type": "string", "description": "ID from list_windows"}})",
 		{"id"}));
 
+	tools.push_back(BridgeTool("launch_aegisub",
+		"Start Aegisub and connect to its window. Only for when the user doesn't have it open already.",
+		"{}"));
+	tools.back().read_only = false;
+
 	tools.push_back(AppTool(ReadOnly, "get_status",
 		"Get the state of Aegisub: the open script, video and audio files, the video's resolution and frame rate, "
-		"the script's resolution, the current frame, the selected lines, unsaved changes, and whether a dialog or "
-		"macro is keeping it busy. Call this first.",
+		"the script's resolution, the current frame, how many lines are selected, unsaved changes, and the dialog "
+		"which keeps it busy if there is one. Call this first.",
 		"{}"));
+
+	tools.push_back(AppTool(ReadOnly, "list_lines",
+		"Get subtitle lines, in the order of the script. Without arguments, get all of them; the arguments combine to "
+		"narrow them down. Lines are identified by their ID, which stays the same when others are added or removed, "
+		"unlike the number shown in the grid. Members which are missing have their default value: not a comment, layer "
+		"0, empty actor and effect, and margins of 0, which stand for those of the style.",
+		R"({
+			"ids": {"type": "array", "items": {"type": "integer"}, "description": "Only the lines with these IDs"},
+			"selected": {"type": "boolean", "description": "Only the lines the user has selected"},
+			"text": {"type": "string", "description": "Only the lines whose text, tags included, contains this, ignoring case"},
+			"style": {"type": "string", "description": "Only the lines with this style"},
+			"actor": {"type": "string", "description": "Only the lines with this actor"},
+			"type": {"type": "string", "enum": ["dialogue", "comment"], "description": "Only the lines of this type"},
+			"from_ms": {"type": "integer", "description": "Only the lines which end after this time"},
+			"to_ms": {"type": "integer", "description": "Only the lines which start before this time"},
+			"frames": {"type": "boolean", "description": "Also get the first and last video frames each line is visible on"},
+			"offset": {"type": "integer", "minimum": 0, "description": "How many of the matching lines to skip, see next_offset in the result"},
+			"limit": {"type": "integer", "minimum": 1, "maximum": 1000, "description": "How many lines to get at most, 200 by default"}
+		})"));
+
+	tools.push_back(AppTool(ReadOnly, "list_styles",
+		"Get the styles of the script, with the number of lines which use each. Colors are &HAABBGGRR, where an alpha of "
+		"00 is opaque. Sizes and positions are in the script's resolution.",
+		"{}"));
+
+	tools.push_back(AppTool(ReadOnly, "get_script_info",
+		"Get the [Script Info] section of the script, and the list of its attached fonts and pictures.",
+		"{}"));
+
+	tools.push_back(AppTool(!ReadOnly, "set_selection",
+		"Select lines in the grid, to show them to the user or before a command which acts on the selected lines.",
+		R"({
+			"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "description": "IDs of the lines to select"},
+			"active": {"type": "integer", "description": "ID of the line to open in the edit box, the first one by default"}
+		})",
+		{"ids"}));
 
 	return tools;
 }
@@ -90,6 +132,13 @@ double ToDouble(json::UnknownElement const& number) {
 	if (json_util::type_of(number) == Type::Integer)
 		return static_cast<double>(static_cast<json::Integer const&>(number));
 	return static_cast<json::Double const&>(number);
+}
+
+int ToInt(json::UnknownElement const& number) {
+	// Nothing in Aegisub goes beyond an int, so clamping can't change what a
+	// valid number means
+	constexpr double min = std::numeric_limits<int>::min(), max = std::numeric_limits<int>::max();
+	return static_cast<int>(std::clamp(ToDouble(number), min, max));
 }
 
 bool HasType(json::UnknownElement const& value, std::string_view expected) {
@@ -211,6 +260,54 @@ json::Object ListTools() {
 
 std::optional<std::string> CheckArguments(json::Object const& schema, json::Object const& arguments) {
 	return CheckObject(schema, arguments, "");
+}
+
+template<>
+std::optional<bool> GetArgument(json::Object const& arguments, std::string_view name) {
+	auto value = json_util::find(arguments, name);
+	if (!value) return {};
+	return static_cast<json::Boolean const&>(*value);
+}
+
+template<>
+std::optional<double> GetArgument(json::Object const& arguments, std::string_view name) {
+	auto value = json_util::find(arguments, name);
+	if (!value) return {};
+	return ToDouble(*value);
+}
+
+template<>
+std::optional<int> GetArgument(json::Object const& arguments, std::string_view name) {
+	auto value = json_util::find(arguments, name);
+	if (!value) return {};
+	return ToInt(*value);
+}
+
+template<>
+std::optional<std::string> GetArgument(json::Object const& arguments, std::string_view name) {
+	auto value = json_util::find(arguments, name);
+	if (!value) return {};
+	return static_cast<json::String const&>(*value);
+}
+
+template<>
+std::optional<std::vector<int>> GetArgument(json::Object const& arguments, std::string_view name) {
+	auto value = json_util::find(arguments, name);
+	if (!value) return {};
+	std::vector<int> values;
+	for (auto const& element : static_cast<json::Array const&>(*value))
+		values.push_back(ToInt(element));
+	return values;
+}
+
+template<>
+std::optional<std::vector<std::string>> GetArgument(json::Object const& arguments, std::string_view name) {
+	auto value = json_util::find(arguments, name);
+	if (!value) return {};
+	std::vector<std::string> values;
+	for (auto const& element : static_cast<json::Array const&>(*value))
+		values.push_back(static_cast<json::String const&>(element));
+	return values;
 }
 
 json::Object TextResult(std::string text, bool is_error) {

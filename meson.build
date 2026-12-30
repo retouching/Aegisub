@@ -593,7 +593,7 @@ aegisub = executable('aegisub', aegisub_src, version_h, libresrc_headers, aegisu
                      dependencies: deps,
                      win_subsystem: 'windows')
 
-aegisub_mcp = executable('aegisub-mcp', 'src/mcp_bridge/main.cpp', version_h,
+aegisub_mcp = executable('aegisub-mcp', 'src/mcp_bridge/main.cpp', 'src/mcp_bridge/launch.cpp', version_h,
                          cpp_args: conf_defines,
                          link_with: libaegisub,
                          include_directories: [libaegisub_inc, version_inc],
@@ -601,5 +601,9 @@ aegisub_mcp = executable('aegisub-mcp', 'src/mcp_bridge/main.cpp', version_h,
                          install_dir: bindir,
                          dependencies: deps)
 if get_option('tests')
-    test('mcp bridge', import('python').find_installation(), args: [files('tests/mcp_bridge.py'), aegisub_mcp])
+    python = import('python').find_installation()
+    test('mcp bridge', python, args: [files('tests/mcp_bridge.py'), aegisub_mcp])
+    if host_machine.system() == 'windows' or find_program('Xvfb', required: false).found()
+        test('mcp app', python, args: [files('tests/mcp_app.py'), aegisub, aegisub_mcp], timeout: 120)
+    endif
 endif

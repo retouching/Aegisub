@@ -25,6 +25,7 @@
 
 #include <boost/asio/io_context.hpp>
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
@@ -44,7 +45,8 @@ public:
 	/// @param directory Where to look for sockets, see SocketDirectory()
 	/// @param version Version to report to the client
 	/// @param send Sends a message to the client
-	Bridge(boost::asio::io_context& context, fs::path directory, std::string version, std::function<void (std::string)> send);
+	/// @param launch Starts Aegisub and returns right away, or throws an agi::Exception
+	Bridge(boost::asio::io_context& context, fs::path directory, std::string version, std::function<void (std::string)> send, std::function<void ()> launch);
 	~Bridge();
 
 	/// Handle a message from the client
@@ -64,6 +66,7 @@ private:
 	boost::asio::io_context& context;
 	fs::path directory;
 	Session session;
+	std::function<void ()> launch;
 
 	/// The window in use. The connection is null if there is none.
 	Window current;
@@ -75,6 +78,9 @@ private:
 	void Cancel(int64_t call);
 	void ListWindows(int64_t call);
 	void SelectWindow(int64_t call, std::string const& id);
+	void Launch(int64_t call);
+	/// Wait for a window which isn't one of the old ones
+	void WaitForWindow(int64_t call, std::vector<std::string> old, std::chrono::steady_clock::time_point deadline);
 
 	/// Connect to each window, then pass them on
 	void FindWindows(std::function<void (std::vector<Window>)> callback);

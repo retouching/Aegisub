@@ -33,22 +33,27 @@ namespace {
 /// never busy, so this only gets rid of processes which are stuck.
 constexpr std::chrono::seconds HelloTimeout(3);
 
+/// How long Aegisub may take to start. The first time it has to go through all
+/// fonts, but clients give up on a call after a minute or so.
+constexpr std::chrono::seconds LaunchTimeout(40);
+
 constexpr const char *not_running =
-	"No running Aegisub accepts connections. Ask the user to start Aegisub Sakiko Edition, and to enable the MCP "
-	"server in its preferences if they haven't yet.";
+	"No running Aegisub accepts connections. If the user has Aegisub Sakiko Edition open, ask them to enable the MCP "
+	"server in its preferences. Otherwise start it with launch_aegisub.";
 
 constexpr const char *incompatible =
 	"The running Aegisub and this MCP server come from different versions of Aegisub Sakiko Edition. Ask the user to "
 	"update them, then to restart both Aegisub and this conversation's connection.";
 }
 
-Bridge::Bridge(boost::asio::io_context& context, fs::path directory, std::string version, std::function<void (std::string)> send)
+Bridge::Bridge(boost::asio::io_context& context, fs::path directory, std::string version, std::function<void (std::string)> send, std::function<void ()> launch)
 : context(context)
 , directory(std::move(directory))
 , session(std::move(version), {
 	std::move(send),
 	[this](ToolCall call) { Call(std::move(call)); },
 	[this](int64_t call) { Cancel(call); }})
+, launch(std::move(launch))
 {
 }
 
@@ -61,6 +66,8 @@ void Bridge::Call(ToolCall call) {
 		return ListWindows(call.id);
 	if (call.tool->name == "select_window")
 		return SelectWindow(call.id, json_util::get<json::String>(call.arguments, "id"));
+	if (call.tool->name == "launch_aegisub")
+		return Launch(call.id);
 
 	if (current.connection)
 		return Forward(call);
@@ -124,6 +131,39 @@ void Bridge::SelectWindow(int64_t call, std::string const& id) {
 		if (!current.connection || current.id != id)
 			Use(std::move(*it));
 		session.Finish(call, TextResult(agi::format("Connected to window %s: %s", id, title)));
+	});
+}
+
+void Bridge::Launch(int64_t call) {
+	auto old = ListSockets(directory);
+	try {
+		launch();
+	}
+	catch (agi::Exception const& e) {
+		return session.Finish(call, TextResult("Could not start Aegisub: " + e.GetMessage(), true));
+	}
+	WaitForWindow(call, std::move(old), std::chrono::steady_clock::now() + LaunchTimeout);
+}
+
+void Bridge::WaitForWindow(int64_t call, std::vector<std::string> old, std::chrono::steady_clock::time_point deadline) {
+	FindWindows([=, this](std::vector<Window> windows) {
+		if (!session.IsPending(call)) return;
+
+		auto it = std::ranges::find_if(windows, [&](auto const& window) {
+			return window.compatible && std::ranges::find(old, window.id) == old.end();
+		});
+		if (it != windows.end()) {
+			auto id = it->id;
+			Use(std::move(*it));
+			return session.Finish(call, TextResult("Aegisub was started. Connected to window " + id + "."));
+		}
+
+		if (std::chrono::steady_clock::now() >= deadline)
+			return session.Finish(call, TextResult("Aegisub was started, but it doesn't accept connections. Ask the user "
+				"to enable the MCP server in its preferences, or to close the dialog it shows if there is one.", true));
+
+		auto timer = std::make_shared<boost::asio::steady_timer>(context, std::chrono::milliseconds(200));
+		timer->async_wait([=, this](boost::system::error_code) { WaitForWindow(call, old, deadline); timer->cancel(); });
 	});
 }
 

@@ -61,6 +61,12 @@ json::Object ListTools();
 /// @return A description of the first problem, or nothing if they are valid
 std::optional<std::string> CheckArguments(json::Object const& schema, json::Object const& arguments);
 
+/// Get an argument of a tool whose arguments have been checked
+/// @tparam T bool, int, double, std::string, std::vector<int> or std::vector<std::string>
+/// @return Nothing if the argument is missing
+template<typename T>
+std::optional<T> GetArgument(json::Object const& arguments, std::string_view name);
+
 /// Build the result of a tool call which consists of a piece of text
 json::Object TextResult(std::string text, bool is_error = false);
 

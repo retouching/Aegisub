@@ -23,6 +23,8 @@
 
 #include "git_version.h"
 
+#include "launch.h"
+
 #include <libaegisub/exception.h>
 #include <libaegisub/mcp/bridge.h>
 #include <libaegisub/mcp/local_socket.h>
@@ -54,7 +56,7 @@ int main() try {
 		message += '\n';
 		if (std::fwrite(message.data(), 1, message.size(), stdout) != message.size() || std::fflush(stdout))
 			context.stop(); // The client is gone
-	});
+	}, LaunchAegisub);
 
 	// Standard input can't be read asynchronously on all platforms
 	std::thread reader([&] {

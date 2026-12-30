@@ -41,11 +41,13 @@ class AudioBox;
 class VideoBox;
 namespace agi { class AudioProvider; }
 namespace agi { struct Context; class OptionValue; }
+namespace mcp { class Server; }
 
 class FrameMain : public wxFrame, private agi::signal::ConnectionScope {
 	friend class AegisubApp;
 
 	std::unique_ptr<agi::Context> context;
+	std::unique_ptr<mcp::Server> mcp_server; ///< Lets AI assistants control this window
 
     // XXX: Make Freeze()/Thaw() noops on GTK, this seems to be buggy
 #ifdef __WXGTK__

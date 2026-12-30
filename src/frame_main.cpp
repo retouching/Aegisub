@@ -49,6 +49,7 @@
 #include "dialog_manager.h"
 #include "libresrc/libresrc.h"
 #include "main.h"
+#include "mcp/server.h"
 #include "options.h"
 #include "project.h"
 #include "subs_controller.h"
@@ -159,10 +160,14 @@ FrameMain::FrameMain()
 	Show();
 	SetDisplayMode(1, 1);
 
+	StartupLog("Start MCP server");
+	mcp_server = std::make_unique<mcp::Server>(context.get());
+
 	StartupLog("Leaving FrameMain constructor");
 }
 
 FrameMain::~FrameMain () {
+	mcp_server.reset();
 	context->project->CloseAudio();
 	context->project->CloseVideo();
 
@@ -321,6 +326,7 @@ void FrameMain::OnCloseWindow(wxCloseEvent &event) {
 		return;
 	}
 
+	mcp_server.reset();
 	context->dialog.reset();
 
 	// Store maximization state
