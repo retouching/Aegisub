@@ -111,6 +111,7 @@ aegisub_src = files(
     'menu.cpp',
     'mkv_wrap.cpp',
     'pen.cpp',
+    'override_edit.cpp',
     'persist_location.cpp',
     'preferences.cpp',
     'preferences_base.cpp',
