@@ -1,0 +1,156 @@
+# Builds Aegisub Sakiko Edition for Windows and Linux on each push to a branch.
+# This runs on the GitHub mirror. Forgejo, which hosts the repository, reads
+# this directory too, so the jobs are skipped there.
+name: Build
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows x64
+    if: github.server_url == 'https://github.com'
+    runs-on: windows-latest
+    env:
+      SCCACHE_GHA_ENABLED: 'true'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the version counts the commits
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+
+      - uses: mozilla-actions/sccache-action@v0.0.11
+
+      - name: Install the tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pip install meson
+          choco install --no-progress ninja innosetup
+
+          # msgfmt, to compile the translations
+          gh release download --repo mlocati/gettext-iconv-windows --pattern 'gettext*-static-64.zip' --output "$env:RUNNER_TEMP\gettext.zip"
+          Expand-Archive "$env:RUNNER_TEMP\gettext.zip" -DestinationPath "$env:RUNNER_TEMP\gettext"
+          "$env:RUNNER_TEMP\gettext\bin" >> $env:GITHUB_PATH
+
+      - name: Set up the Visual Studio environment
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'Could not find Visual Studio with the C++ tools' }
+
+          # Pass what the developer shell changes on to the next steps
+          $before = @{}
+          Get-ChildItem Env: | ForEach-Object { $before[$_.Name] = $_.Value }
+          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          Get-ChildItem Env: | Where-Object { $before[$_.Name] -cne $_.Value } | ForEach-Object { "$($_.Name)=$($_.Value)" >> $env:GITHUB_ENV }
+
+      - name: Configure
+        run: >-
+          meson setup build
+          -Dbuildtype=release
+          -Ddefault_library=static
+          -Denable_update_checker=false
+          --force-fallback-for=zlib,harfbuzz,freetype2,fribidi
+          -Dfallback_nasm=true
+          -Dfreetype2:harfbuzz=disabled
+          -Dharfbuzz:freetype=disabled
+          -Dharfbuzz:cairo=disabled
+          -Dharfbuzz:glib=disabled
+          -Dharfbuzz:gobject=disabled
+          -Dharfbuzz:tests=disabled
+          -Dharfbuzz:docs=disabled
+          -Dfribidi:tests=false
+          -Dfribidi:docs=false
+          -Dlibass:fontconfig=disabled
+
+      - name: Build
+        run: meson compile -C build
+
+      - name: Test
+        run: meson test -C build --suite Aegisub --print-errorlogs
+
+      - name: Package the installer
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: meson compile -C build win-installer
+
+      - name: Package the portable version
+        run: meson compile -C build win-portable
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Aegisub Sakiko Edition - Windows installer
+          path: build/Aegisub-*-x64.exe
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Aegisub Sakiko Edition - Windows portable
+          path: build/Aegisub-*-portable.zip
+          if-no-files-found: error
+
+  linux:
+    name: Linux x64 (Fedora 45)
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-latest
+    container: registry.fedoraproject.org/fedora:45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install the dependencies
+        run: |
+          dnf -y install --setopt=install_weak_deps=False \
+            gcc-c++ git meson ninja-build cmake gettext-devel intltool rpm-build \
+            alsa-lib-devel boost-devel ffms2-devel fftw-devel fontconfig-devel \
+            gmock-devel gtest-devel hunspell-devel libass-devel libicu-devel \
+            libportal-gtk3-devel mesa-libGL-devel openal-soft-devel \
+            pulseaudio-libs-devel uchardet-devel wxGTK-devel zlib-ng-compat-devel \
+            compat-lua compat-lua-devel luarocks unzip
+          # For the automation tests. LuaJIT is Lua 5.1 to luarocks.
+          luarocks --lua-version=5.1 install busted
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the version counts the commits
+
+      - name: Configure
+        run: |
+          # The checkout belongs to another user than the container's
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          meson setup build --prefix=/usr -Dbuildtype=release -Denable_update_checker=false
+
+      - name: Build
+        run: meson compile -C build
+
+      - name: Test
+        run: |
+          # The automation tests are only registered if busted is found
+          meson test -C build --list | grep automation
+          meson test -C build --suite Aegisub --print-errorlogs
+
+      - name: Package
+        run: |
+          rpmbuild -bb packages/rpm/aegisub-sakiko.spec \
+            --define "builddir_meson $PWD/build" --define "_sourcedir $PWD" --define "_rpmdir $PWD/build/rpm"
+          dnf -y install build/rpm/x86_64/aegisub-sakiko-*.rpm
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Aegisub Sakiko Edition - Fedora 45
+          path: build/rpm/x86_64/aegisub-sakiko-*.rpm
+          if-no-files-found: error
