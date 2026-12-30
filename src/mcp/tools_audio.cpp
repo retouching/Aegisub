@@ -31,7 +31,6 @@
 
 #include <libaegisub/audio/analysis.h>
 #include <libaegisub/audio/provider.h>
-#include <libaegisub/dispatch.h>
 #include <libaegisub/format.h>
 #include <libaegisub/json.h>
 
@@ -81,21 +80,6 @@ Clip GetClip(Request const& request, int max_duration) {
 		clip.samples[i] = static_cast<float>(sum / (32768. * channels));
 	}
 	return clip;
-}
-
-/// Run a function in the background and end the request with what it returns
-template<typename Function>
-void FinishInBackground(std::shared_ptr<Request> const& request, Function&& function) {
-	agi::dispatch::Background().Async([request, function = std::forward<Function>(function)] {
-		json::Object result;
-		try {
-			result = function();
-		}
-		catch (std::exception const& e) {
-			result = agi::mcp::TextResult(e.what(), true);
-		}
-		Request::FinishAsync(request, std::move(result));
-	});
 }
 
 void ViewAudio(std::shared_ptr<Request> const& request) {

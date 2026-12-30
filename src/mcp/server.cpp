@@ -48,6 +48,7 @@ namespace {
 ToolMap const& Functions() {
 	static const auto functions = [] {
 		ToolMap tools;
+		AddAssetTools(tools);
 		AddAudioTools(tools);
 		AddBatchTools(tools);
 		AddCommandTools(tools);

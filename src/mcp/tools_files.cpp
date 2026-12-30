@@ -22,33 +22,38 @@
 #include "request.h"
 
 #include "../ass_exporter.h"
+#include "../ass_dialogue.h"
 #include "../ass_file.h"
+#include "../async_video_provider.h"
 #include "../audio_provider_factory.h"
 #include "../include/aegisub/context.h"
 #include "../project.h"
 #include "../subs_controller.h"
 #include "../subtitle_format.h"
+#include "../video_provider_dummy.h"
 #include "../video_provider_manager.h"
 
+#include <libaegisub/audio/provider.h>
+#include <libaegisub/color.h>
 #include <libaegisub/format.h>
 #include <libaegisub/fs.h>
 #include <libaegisub/json.h>
+#include <libaegisub/keyframe.h>
 #include <libaegisub/string.h>
+#include <libaegisub/vfr.h>
 
 #include <algorithm>
 #include <boost/algorithm/string/case_conv.hpp>
 #include <filesystem>
 
 namespace mcp {
-namespace {
-agi::fs::path GetPath(Request const& request) {
-	agi::fs::path path(*request.Get<std::string>("path"));
+agi::fs::path GetPath(Request const& request, std::string_view argument) {
+	agi::fs::path path(*request.Get<std::string>(argument));
 	// Aegisub's working directory has nothing to do with that of the client
 	if (!path.is_absolute()) throw ToolError("The path must be absolute.");
 	return path;
 }
 
-/// Get the path of a file to write
 agi::fs::path GetOutputPath(Request const& request) {
 	auto path = GetPath(request);
 	if (agi::fs::DirectoryExists(path))
@@ -58,6 +63,7 @@ agi::fs::path GetOutputPath(Request const& request) {
 	return path;
 }
 
+namespace {
 void CheckUnsavedChanges(Request const& request) {
 	if (request.c->subsController->IsModified() && !request.Get<bool>("discard_changes").value_or(false))
 		throw ToolError("The open subtitles have unsaved changes, which would be lost. Save them with save_subtitles, or set discard_changes if the user agrees to lose them.");
@@ -176,6 +182,82 @@ json::Object ExportSubtitles(Request& request) {
 	result["bytes"] = static_cast<int64_t>(agi::fs::Size(path));
 	return JsonResult(result);
 }
+
+json::Object SaveFile(Request& request) {
+	auto c = request.c;
+	auto type = *request.Get<std::string>("type");
+	auto path = GetOutputPath(request);
+
+	json::Object result;
+	if (type == "audio_clip") {
+		if (!agi::fs::HasExtension(path, "wav")) throw ToolError("The path must end in .wav.");
+		auto audio = c->project->AudioProvider();
+		if (!audio) throw ToolError("No audio is open.");
+
+		auto start = request.Get<int>("from_ms");
+		auto end = request.Get<int>("to_ms");
+		if (auto ids = request.Get<std::vector<int>>("ids")) {
+			if (start || end) throw ToolError("Give either ids or from_ms and to_ms.");
+			for (auto line : request.FindLines(*ids)) {
+				start = std::min<int>(start.value_or(line->Start), line->Start);
+				end = std::max<int>(end.value_or(line->End), line->End);
+			}
+		}
+		if (!start || !end) throw ToolError("Tell which part to save, with ids, or from_ms and to_ms.");
+		auto duration = audio->GetNumSampleFrames() * 1000 / audio->GetSampleRate();
+		if (*start >= *end || *start < 0 || *start >= duration) throw ToolError("There is no audio at these times.");
+
+		agi::SaveAudioClip(*audio, path, *start, *end);
+		result["from_ms"] = *start;
+		result["to_ms"] = *end;
+	}
+	else {
+		if (!agi::fs::HasExtension(path, "txt")) throw ToolError("The path must end in .txt.");
+		if (type == "timecodes") {
+			if (!c->project->Timecodes().IsLoaded()) throw ToolError("No video or timecodes file is open.");
+			auto provider = c->project->VideoProvider();
+			c->project->Timecodes().Save(path, provider ? provider->GetFrameCount() : -1);
+		}
+		else {
+			auto const& keyframes = c->project->Keyframes();
+			if (keyframes.empty()) throw ToolError("There are no keyframes.");
+			agi::keyframe::Save(path, keyframes);
+			result["keyframes"] = static_cast<int>(keyframes.size());
+		}
+	}
+	result["path"] = path.string();
+	result["bytes"] = static_cast<int64_t>(agi::fs::Size(path));
+	return JsonResult(result);
+}
+
+json::Object OpenDummyVideo(Request& request) {
+	auto fps = request.Get<std::string>("fps").value_or("24000/1001");
+	auto timecodes = DummyVideoProvider::TryParseFramerate(fps);
+	if (!timecodes) throw ToolError("fps must be a number such as 25, or a fraction such as 24000/1001.");
+
+	auto frames = request.Get<int>("frames");
+	if (auto duration = request.Get<int>("duration_ms")) {
+		if (frames) throw ToolError("Give either frames or duration_ms, not both.");
+		frames = timecodes->FrameAtTime(*duration, agi::vfr::END) + 1;
+	}
+	if (frames && (*frames < 2 || *frames > 36000000)) throw ToolError("The video must have between 2 and 36000000 frames.");
+
+	agi::Color color(47, 163, 254);
+	if (auto value = request.Get<std::string>("color")) {
+		auto parsed = agi::Color::Parse(*value);
+		if (!parsed) throw ToolError(agi::format("This isn't a color: \"%s\".", *value));
+		color = *parsed;
+	}
+
+	// The resolution of the script is the most useful one
+	int width = 0, height = 0;
+	request.c->ass->GetResolution(width, height);
+	auto name = DummyVideoProvider::MakeFilename(fps, frames.value_or(40000),
+		request.Get<int>("width").value_or(width), request.Get<int>("height").value_or(height),
+		color, request.Get<bool>("pattern").value_or(false));
+	if (!request.c->project->LoadVideo(name)) throw ToolError("Could not open the video." + LastError(request));
+	return JsonResult(DescribeStatus(request.c));
+}
 }
 
 void AddFileTools(ToolMap& tools) {
@@ -183,6 +265,8 @@ void AddFileTools(ToolMap& tools) {
 	tools["close_file"] = Immediate(CloseFile);
 	tools["save_subtitles"] = Immediate(SaveSubtitles);
 	tools["export_subtitles"] = Immediate(ExportSubtitles);
+	tools["save_file"] = Immediate(SaveFile);
+	tools["open_dummy_video"] = Immediate(OpenDummyVideo);
 }
 
 }

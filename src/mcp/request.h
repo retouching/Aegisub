@@ -23,6 +23,7 @@
 #include "modal_guard.h"
 
 #include <libaegisub/exception.h>
+#include <libaegisub/fs.h>
 #include <libaegisub/mcp/tools.h>
 #include <libaegisub/mcp/window_server.h>
 
@@ -90,6 +91,9 @@ using ToolMap = std::map<std::string, ToolFunction, std::less<>>;
 /// Make a tool from a function which returns the result
 ToolFunction Immediate(json::Object (*function)(Request&));
 
+/// Run a function in the background and end the request with what it returns
+void FinishInBackground(std::shared_ptr<Request> const& request, std::function<json::Object ()> function);
+
 /// Get the open video
 /// @throws ToolError if there is none
 AsyncVideoProvider& Video(agi::Context *c);
@@ -110,7 +114,15 @@ std::string FieldValue(std::string value);
 /// Add an image to a result. Can be called from any thread.
 void AddImage(json::Object& result, agi::Image const& image);
 
+/// Get the absolute path in an argument
+agi::fs::path GetPath(Request const& request, std::string_view argument = "path");
+
+/// Get the path of a file to write, from the arguments path and overwrite
+/// @throws ToolError if the file exists and mustn't be replaced
+agi::fs::path GetOutputPath(Request const& request);
+
 void AddAudioTools(ToolMap& tools);
+void AddAssetTools(ToolMap& tools);
 void AddBatchTools(ToolMap& tools);
 void AddCommandTools(ToolMap& tools);
 void AddDrawTools(ToolMap& tools);

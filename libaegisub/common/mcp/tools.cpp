@@ -705,6 +705,64 @@ std::vector<Tool> MakeTools() {
 		})",
 		{"path"}));
 
+	tools.push_back(AppTool(Destructive, "save_file",
+		"Write the timecodes or keyframes of the video to a file, or a part of the audio.",
+		R"({
+			"type": {"type": "string", "enum": ["timecodes", "keyframes", "audio_clip"], "description": "What to save"},
+			"path": {"type": "string", "description": "Absolute path of the file, ending in .txt, or in .wav for audio"},
+			"overwrite": {"type": "boolean", "description": "Replace the file if it exists"},
+			"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "description": "For audio, from the start of the first of these lines to the end of the last"},
+			"from_ms": {"type": "integer", "minimum": 0, "description": "For audio, where to start instead"},
+			"to_ms": {"type": "integer", "minimum": 0, "description": "For audio, where to end instead"}
+		})",
+		{"type", "path"}));
+
+	tools.push_back(AppTool(Destructive, "open_dummy_video",
+		"Open a video made of a single color in place of the current one, to work on a script without its video.",
+		R"({
+			"width": {"type": "integer", "minimum": 1, "maximum": 10000, "description": "Width, that of the script by default"},
+			"height": {"type": "integer", "minimum": 1, "maximum": 10000, "description": "Height, that of the script by default"},
+			"fps": {"type": "string", "description": "Frames per second, such as 25 or 24000/1001, which is the default"},
+			"frames": {"type": "integer", "description": "How many frames it has, 40000 by default"},
+			"duration_ms": {"type": "integer", "description": "How long it is, instead of frames"},
+			"color": {"type": "string", "description": "Color, such as #2FA3FE, which is the default"},
+			"pattern": {"type": "boolean", "description": "Add a checkerboard pattern"}
+		})"));
+
+	tools.push_back(AppTool(Destructive, "collect_fonts",
+		"Find the font files the script uses, and which fonts or characters are missing. Can copy them to a folder or an archive, to "
+		"send them along with the script.",
+		R"({
+			"folder": {"type": "string", "description": "Absolute path of a folder to copy them to. Files which are already there stay as they are"},
+			"zip": {"type": "string", "description": "Absolute path of an archive to put them in instead, ending in .zip"},
+			"overwrite": {"type": "boolean", "description": "Replace the archive if it exists"}
+		})"));
+
+	tools.push_back(AppTool(Destructive, "manage_attachments",
+		"Attach fonts and pictures to the script, or delete or extract those which are. get_script_info lists them.",
+		R"({
+			"action": {"type": "string", "enum": ["add", "delete", "extract"], "description": "What to do"},
+			"paths": {"type": "array", "items": {"type": "string"}, "description": "To add, absolute paths of the files, such as those collect_fonts finds"},
+			"names": {"type": "array", "items": {"type": "string"}, "description": "To delete or extract, names of the attachments"},
+			"path": {"type": "string", "description": "To extract, absolute path of the file to write"},
+			"overwrite": {"type": "boolean", "description": "Replace this file if it exists"},
+			)" EXPECTED_REVISION R"(
+		})",
+		{"action"}));
+
+	tools.push_back(AppTool(Destructive, "manage_style_catalog",
+		"Use the catalogs where the user keeps styles to share them between scripts: see them, copy styles from and to the script, and "
+		"delete them. Also copies styles from another script. Changes to catalogs are saved right away, and can't be undone.",
+		R"({
+			"action": {"type": "string", "enum": ["list", "copy_to_script", "copy_to_catalog", "delete_styles", "delete_catalog"], "description": "What to do. Without a catalog, list gets the names of all of them. Copying to a catalog which doesn't exist makes it"},
+			"catalog": {"type": "string", "description": "Name of the catalog"},
+			"names": {"type": "array", "items": {"type": "string"}, "description": "Names of the styles, all of them by default when copying"},
+			"from_file": {"type": "string", "description": "With copy_to_script, absolute path of a subtitle file to copy styles from, instead of a catalog"},
+			"overwrite": {"type": "boolean", "description": "Replace styles which have the same name when copying"},
+			)" EXPECTED_REVISION R"(
+		})",
+		{"action"}));
+
 	tools.push_back(AppTool(ReadOnly, "list_commands",
 		"List the commands of Aegisub's menus and toolbars, to use them with run_command. Those which open a dialog have a tool "
 		"to use instead.",

@@ -98,6 +98,19 @@ std::vector<AssDialogue *> Request::FindLines(std::vector<int> const& ids) const
 	return lines;
 }
 
+void FinishInBackground(std::shared_ptr<Request> const& request, std::function<json::Object ()> function) {
+	agi::dispatch::Background().Async([request, function = std::move(function)] {
+		json::Object result;
+		try {
+			result = function();
+		}
+		catch (std::exception const& e) {
+			result = agi::mcp::TextResult(e.what(), true);
+		}
+		Request::FinishAsync(request, std::move(result));
+	});
+}
+
 ToolFunction Immediate(json::Object (*function)(Request&)) {
 	return [=](std::shared_ptr<Request> const& request) { request->Finish(function(*request)); };
 }

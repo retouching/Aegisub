@@ -21,6 +21,7 @@ import sys
 import tempfile
 import time
 import wave
+import zipfile
 
 SOURCE = pathlib.Path(__file__).resolve().parent.parent
 
@@ -1253,16 +1254,103 @@ def test_files(env):
     assert "use the type argument" in fails(call, "open_file", path=str(env.write("what.bin", "")))
     assert call("get_status")["video"] is None
 
+    assert "No video" in fails(call, "save_file", type="timecodes", path=str(env.directory / "times.txt"))
     video = write_video(env.directory / "opened.y4m")
     assert call("open_file", path=str(video), type="video")["video"]["frames"] == 60
+    call("save_file", type="timecodes", path=str(env.directory / "times.txt"))
+    assert (env.directory / "times.txt").read_text().splitlines()[:3] == ["# timecode format v2", "0", "40"]
     env.write("keys.txt", "# keyframe format v1\nfps 0\n0\n20\n40\n")
     assert call("open_file", path=str(env.directory / "keys.txt"), type="keyframes")["video"]["keyframes"] == 3
+    assert "already exists" in fails(call, "save_file", type="keyframes", path=str(env.directory / "keys.txt"))
+    assert call("save_file", type="keyframes", path=str(env.directory / "keys2.txt"))["keyframes"] == 3
+    assert (env.directory / "keys2.txt").read_text().split()[-3:] == ["0", "20", "40"]
+    assert "end in .txt" in fails(call, "save_file", type="keyframes", path=str(env.directory / "keys.lua"))
     assert call("open_file", path=str(write_audio(env.directory / "opened.wav")))["audio"]["duration_ms"] == 6000
+    call("save_file", type="audio_clip", path=str(env.directory / "clip.wav"), from_ms=1000, to_ms=2500)
+    with wave.open(str(env.directory / "clip.wav")) as clip:
+        assert clip.getnframes() / clip.getframerate() == 1.5
+    first = call("list_lines", limit=1)["lines"][0]
+    result = call("save_file", type="audio_clip", path=str(env.directory / "clip.wav"), ids=[first["id"]], overwrite=True)
+    assert (result["from_ms"], result["to_ms"]) == (first["start_ms"], first["end_ms"]), result
+    assert "no audio" in fails(call, "save_file", type="audio_clip", path=str(env.directory / "clip2.wav"), from_ms=7000, to_ms=8000)
     assert call("close_file", type="audio")["audio"] is None and call("close_file", type="video")["video"] is None
+    dummy = call("open_dummy_video", fps="25", duration_ms=2000, color="#FF0000")["video"]
+    assert dummy["frames"] == 50 and dummy["resolution"] == {"width": 320, "height": 180}, dummy
+    wait_until(lambda: not call("get_status").get("open_dialog"))
+    assert call("pick_colors", frame=40, show="video", points=[{"x": 100, "y": 100}])["colors"][0]["color"] == "&H0000FF&"
+    assert "fraction" in fails(call, "open_dummy_video", fps="x")
+    assert call("close_file", type="video")["video"] is None
     # The video's properties were added to the script
     status = call("close_file", type="subtitles", discard_changes=True)
     assert "path" not in status["script"] and status["script"]["lines"] == 1, status
     assert "never been saved" in fails(call, "save_subtitles")
+
+
+def test_assets(env):
+    """Fonts, attachments and catalogs of styles"""
+    _, call = env.start(env.write("assets.ass", SCRIPT))
+    original = call("list_styles")
+
+    # Fonts. Which ones exist depends on the machine.
+    result = call("collect_fonts")
+    assert "copied" not in result and (result["fonts"] or result["problems"]), result
+    folder = env.directory / "polices é"
+    result = call("collect_fonts", folder=str(folder))
+    assert sorted(file.name for file in folder.iterdir()) == sorted(os.path.basename(font) for font in result["fonts"]), result
+    if result["fonts"]:
+        assert result["copied"], result
+        archive = env.directory / "fonts.zip"
+        call("collect_fonts", zip=str(archive))
+        assert len(zipfile.ZipFile(archive).namelist()) == len(result["fonts"])
+        assert "already exists" in fails(call, "collect_fonts", zip=str(archive))
+        call("collect_fonts", zip=str(archive), overwrite=True)
+    assert "end in .zip" in fails(call, "collect_fonts", zip=str(env.directory / "fonts"))
+    assert "is a file" in fails(call, "collect_fonts", folder=str(env.directory / "assets.ass"))
+    assert "must be absolute" in fails(call, "collect_fonts", folder="fonts")
+
+    # Attachments
+    data = bytes(range(256)) * 5
+    paths = []
+    for name in ("Une police.ttf", "image.png"):
+        (env.directory / name).write_bytes(data)
+        paths.append(str(env.directory / name))
+    assert call("manage_attachments", action="add", paths=paths)["attachments"] == ["Une police.ttf", "image.png"]
+    attachments = call("get_script_info")["attachments"]
+    assert [(file["name"], file["type"]) for file in attachments] == [("Une police.ttf", "font"), ("image.png", "graphic")], attachments
+    copy = env.directory / "copie.ttf"
+    call("manage_attachments", action="extract", names=["Une police.ttf"], path=str(copy))
+    assert copy.read_bytes() == data
+    assert "already exists" in fails(call, "manage_attachments", action="extract", names=["Une police.ttf"], path=str(copy))
+    assert "same extension" in fails(call, "manage_attachments", action="extract", names=["Une police.ttf"], path=str(env.directory / "x.lua"))
+    assert "no attachment" in fails(call, "manage_attachments", action="delete", names=["image.png", "nope.png"])
+    assert "neither" in fails(call, "manage_attachments", action="add", paths=[paths[0], str(env.write("secret.txt", "x"))])
+    assert "no file" in fails(call, "manage_attachments", action="add", paths=[str(env.directory / "nope.ttf")])
+    assert call("manage_attachments", action="delete", names=["image.png"])["attachments"] == ["Une police.ttf"]
+    call("undo", count=2)
+    assert call("get_script_info")["attachments"] == []
+
+    # Catalogs
+    result = call("manage_style_catalog", action="copy_to_catalog", catalog="Séries", names=["Sign"])
+    assert result["copied"] == ["Sign"] and result["styles"][0]["size"] == 30, result
+    assert {"name": "Séries", "styles": ["Sign"]} in call("manage_style_catalog", action="list")["catalogs"]
+    call("set_style", name="Sign", size=50)
+    assert "already a style" in fails(call, "manage_style_catalog", action="copy_to_catalog", catalog="Séries")
+    assert call("manage_style_catalog", action="list", catalog="Séries")["styles"][0]["size"] == 30
+    assert "already a style" in fails(call, "manage_style_catalog", action="copy_to_script", catalog="Séries")
+    assert call("manage_style_catalog", action="copy_to_script", catalog="Séries", overwrite=True)["copied"] == ["Sign"]
+    assert call("list_styles")["styles"] == original["styles"]
+    call("manage_style_catalog", action="copy_to_catalog", catalog="Séries", overwrite=True)
+    assert [style["name"] for style in call("manage_style_catalog", action="delete_styles", catalog="Séries", names=["sign"])["styles"]] == ["Default"]
+    for arguments, error in (({"action": "copy_to_script", "catalog": "Séries", "names": ["Sign"]}, "no style named"),
+                             ({"action": "copy_to_script", "catalog": "Nope"}, "Séries"),
+                             ({"action": "copy_to_catalog", "catalog": "../x"}, "can't be the name"),
+                             ({"action": "delete_catalog"}, "name of a catalog")):
+        assert error in fails(call, "manage_style_catalog", **arguments), arguments
+    call("manage_style_catalog", action="delete_catalog", catalog="Séries")
+    assert not any(catalog["name"] == "Séries" for catalog in call("manage_style_catalog", action="list")["catalogs"])
+    other = str(env.write("other.ass", SCRIPT.replace("Style: Sign", "Style: Panneau")))
+    assert call("manage_style_catalog", action="copy_to_script", from_file=other, names=["Panneau"])["copied"] == ["Panneau"]
+    assert [style["name"] for style in call("list_styles")["styles"]] == ["Default", "Sign", "Panneau"]
 
 
 def test_all_tools_exist(env):
