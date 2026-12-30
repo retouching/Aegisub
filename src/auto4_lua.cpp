@@ -706,8 +706,7 @@ namespace {
 				if (lua_pcall(L, nargs, nresults, -nargs - 2)) {
 					if (!lua_isnil(L, -1)) {
 						// if the call failed, log the error here
-						ps->Log("\n\nLua reported a runtime error:\n");
-						ps->Log(get_string_or_default(L, -1));
+						ps->Fail(get_string_or_default(L, -1));
 					}
 					lua_pop(L, 2);
 					failed = true;

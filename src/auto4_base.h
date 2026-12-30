@@ -32,11 +32,14 @@
 #include "ass_export_filter.h"
 
 #include <libaegisub/background_runner.h>
+#include <libaegisub/cajun/elements.h>
 #include <libaegisub/exception.h>
 #include <libaegisub/fs.h>
 #include <libaegisub/signal.h>
 
 #include <memory>
+#include <optional>
+#include <string>
 #include <vector>
 
 class AssStyle;
@@ -92,6 +95,41 @@ namespace Automation4 {
 		/// Restore the values of the controls in this dialog from a string
 		/// stored in the subtitle script
 		virtual void Unserialise(std::string const& serialised) = 0;
+
+		/// Describe the controls and buttons, in reading order
+		virtual json::Object Describe() const = 0;
+
+		/// Fill the dialog and close it without showing it
+		/// @param values Values of some of the controls, by name
+		/// @param button Button to press, by default the one which accepts
+		/// @throws AutomationError if the dialog doesn't have these
+		virtual void Answer(json::Object const& values, std::optional<std::string> const& button) = 0;
+	};
+
+	/// Dialog which asks for a file
+	struct FileDialog {
+		std::string message, directory, file, wildcard;
+		bool save = false, multiple = false, must_exist = false;
+	};
+
+	/// Takes the place of the user while a macro runs. All of its functions
+	/// are called from the main thread.
+	class Unattended {
+	public:
+		virtual ~Unattended() = default;
+
+		/// @return Whether it was answered. The macro is cancelled if it wasn't.
+		virtual bool Answer(ScriptDialog& dialog) = 0;
+		/// @return Chosen files, nothing to cancel the macro
+		virtual std::optional<std::vector<std::string>> Answer(FileDialog const& dialog) = 0;
+
+		/// The macro has something to tell
+		virtual void Log(std::string const& text) = 0;
+		/// The macro ended with an error
+		virtual void Fail(std::string const& error) = 0;
+
+		/// Null when it is the user who runs macros
+		static Unattended *current;
 	};
 
 	class ProgressSink;
@@ -120,12 +158,15 @@ namespace Automation4 {
 		void SetTitle(std::string const& title) override { impl->SetTitle(title); }
 		void SetMessage(std::string const& msg) override { impl->SetMessage(msg); }
 		void SetProgress(int64_t cur, int64_t max) override { impl->SetProgress(cur, max); }
-		void Log(std::string const& str) override { impl->Log(str); }
+		void Log(std::string const& str) override;
 		bool IsCancelled() override { return impl->IsCancelled(); }
 
 		/// Show the passed dialog on the GUI thread, blocking the calling
 		/// thread until it closes
-		void ShowDialog(ScriptDialog *config_dialog);
+		/// @return false if the script should be cancelled instead of going on
+		bool ShowDialog(ScriptDialog *config_dialog);
+		/// Tell that the script ended with an error
+		void Fail(std::string const& error);
 		wxWindow *GetParentWindow() const { return bsr->GetParentWindow(); }
 
 		/// Get the current automation trace level

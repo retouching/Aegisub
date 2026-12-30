@@ -207,9 +207,32 @@ namespace Automation4 {
 	{
 	}
 
-	void ProgressSink::ShowDialog(ScriptDialog *config_dialog)
+	Unattended *Unattended::current = nullptr;
+
+	void ProgressSink::Log(std::string const& str)
 	{
-		agi::dispatch::Main().Sync([=, this] {
+		if (!Unattended::current) return impl->Log(str);
+		agi::dispatch::Main().Sync([&] { Unattended::current->Log(str); });
+	}
+
+	void ProgressSink::Fail(std::string const& error)
+	{
+		if (!Unattended::current) {
+			Log("\n\nLua reported a runtime error:\n");
+			return Log(error);
+		}
+		agi::dispatch::Main().Sync([&] { Unattended::current->Fail(error); });
+	}
+
+	bool ProgressSink::ShowDialog(ScriptDialog *config_dialog)
+	{
+		bool answered = true;
+		agi::dispatch::Main().Sync([&] {
+			if (Unattended::current) {
+				answered = Unattended::current->Answer(*config_dialog);
+				return;
+			}
+
 			wxDialog w; // container dialog box
 			w.SetExtraStyle(wxWS_EX_VALIDATE_RECURSIVELY);
 			w.Create(bsr->GetParentWindow(), -1, to_wx(bsr->GetTitle()));
@@ -221,6 +244,7 @@ namespace Automation4 {
 			w.CenterOnParent();
 			w.ShowModal();
 		});
+		return answered;
 	}
 
 	BackgroundScriptRunner::BackgroundScriptRunner(wxWindow *parent, std::string const& title)

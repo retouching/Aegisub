@@ -39,6 +39,8 @@
 #include "validators.h"
 
 #include <libaegisub/ass/string_codec.h>
+#include <libaegisub/format.h>
+#include <libaegisub/json.h>
 #include <libaegisub/log.h>
 #include <libaegisub/lua/utils.h>
 #include <libaegisub/split.h>
@@ -49,6 +51,8 @@
 #include <boost/range/algorithm.hpp>
 #include <algorithm>
 #include <cfloat>
+#include <climits>
+#include <cmath>
 #include <unordered_map>
 
 #include <wx/button.h>
@@ -62,6 +66,8 @@
 #include <wx/valgen.h>
 
 using namespace agi::lua;
+using agi::json_util::Type;
+using agi::json_util::type_of;
 namespace {
 	inline void get_if_right_type(lua_State *L, std::string &def) {
 		if (lua_isstring(L, -1))
@@ -119,6 +125,17 @@ namespace {
 		auto it = ids.find(str);
 		return it == end(ids) ? -1 : it->second;
 	}
+
+	double GetNumber(json::UnknownElement const& value) {
+		if (type_of(value) == Type::Integer) return static_cast<double>(static_cast<json::Integer const&>(value));
+		if (type_of(value) == Type::Double) return static_cast<json::Double const&>(value);
+		throw Automation4::AutomationError("it must be a number");
+	}
+
+	void CheckRange(double value, double min, double max) {
+		if (value < min || value > max)
+			throw Automation4::AutomationError(agi::format("it must be between %g and %g", min, max));
+	}
 }
 
 namespace Automation4 {
@@ -141,6 +158,14 @@ namespace Automation4 {
 			std::string label;
 		public:
 			Label(lua_State *L) : LuaDialogControl(L), label(get_field(L, "label")) { }
+
+			void Describe(json::Object& control) const override {
+				control["type"] = "label";
+				control["text"] = label;
+			}
+			void SetValue(json::UnknownElement const&) override {
+				throw AutomationError("it is a label, which can't be changed");
+			}
 
 			wxControl *Create(wxWindow *parent) override {
 				return new wxStaticText(parent, -1, to_wx(label));
@@ -175,6 +200,19 @@ namespace Automation4 {
 			std::string SerialiseValue() const override { return agi::ass::inline_string_encode(text); }
 			void UnserialiseValue(std::string_view serialised) override { text = agi::ass::inline_string_decode(serialised); }
 
+			void Describe(json::Object& control) const override {
+				control["type"] = "text";
+				control["value"] = text;
+			}
+			void SetValue(json::UnknownElement const& value) override {
+				if (type_of(value) == Type::String)
+					text = static_cast<json::String const&>(value);
+				else if (type_of(value) == Type::Integer || type_of(value) == Type::Double)
+					text = agi::json_util::to_line(value);
+				else
+					throw AutomationError("it must be a string");
+			}
+
 			wxControl *Create(wxWindow *parent) override {
 				cw = new wxTextCtrl(parent, -1, to_wx(text));
 				cw->SetMaxLength(0);
@@ -207,6 +245,16 @@ namespace Automation4 {
 				color = std::string_view(agi::ass::inline_string_decode(serialised));
 			}
 
+			void Describe(json::Object& control) const override {
+				control["type"] = alpha ? "color with alpha" : "color";
+				control["value"] = color.GetHexFormatted(alpha);
+			}
+			void SetValue(json::UnknownElement const& value) override {
+				auto parsed = type_of(value) == Type::String ? agi::Color::Parse(static_cast<json::String const&>(value)) : std::nullopt;
+				if (!parsed) throw AutomationError("it must be a color, such as #FF0000");
+				color = *parsed;
+			}
+
 			wxControl *Create(wxWindow *parent) override {
 				wxControl *cw = new ColourButton(parent, wxSize(50*width,10*height), alpha, color, ColorValidator(&color));
 				cw->SetToolTip(to_wx(hint));
@@ -222,6 +270,11 @@ namespace Automation4 {
 		class Textbox final : public Edit {
 		public:
 			Textbox(lua_State *L) : Edit(L) { }
+
+			void Describe(json::Object& control) const override {
+				Edit::Describe(control);
+				control["type"] = "multiline text";
+			}
 
 			// Same serialisation interface as single-line edit
 			wxControl *Create(wxWindow *parent) override {
@@ -254,6 +307,19 @@ namespace Automation4 {
 			bool CanSerialiseValue() const override  { return true; }
 			std::string SerialiseValue() const override { return std::to_string(value); }
 			void UnserialiseValue(std::string_view serialised) override { value = atoi(std::string(serialised).c_str()); }
+
+			void Describe(json::Object& control) const override {
+				control["type"] = "integer";
+				control["value"] = value;
+				if (min != INT_MIN) control["min"] = min;
+				if (max != INT_MAX) control["max"] = max;
+			}
+			void SetValue(json::UnknownElement const& element) override {
+				double number = GetNumber(element);
+				if (number != std::floor(number)) throw AutomationError("it must be an integer");
+				CheckRange(number, min, max);
+				value = static_cast<int>(number);
+			}
 
 			wxControl *Create(wxWindow *parent) override {
 				cw = new wxSpinCtrl(parent, -1, "", wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, min, max, value);
@@ -296,6 +362,18 @@ namespace Automation4 {
 			bool CanSerialiseValue() const override { return true; }
 			std::string SerialiseValue() const override { return std::to_string(value); }
 			void UnserialiseValue(std::string_view serialised) override { value = atof(std::string(serialised).c_str()); }
+
+			void Describe(json::Object& control) const override {
+				control["type"] = "number";
+				control["value"] = value;
+				if (min != -DBL_MAX) control["min"] = min;
+				if (max != DBL_MAX) control["max"] = max;
+			}
+			void SetValue(json::UnknownElement const& element) override {
+				double number = GetNumber(element);
+				CheckRange(number, min, max);
+				value = number;
+			}
 
 			wxControl *Create(wxWindow *parent) override {
 				if (step > 0) {
@@ -343,6 +421,19 @@ namespace Automation4 {
 			std::string SerialiseValue() const override { return agi::ass::inline_string_encode(value); }
 			void UnserialiseValue(std::string_view serialised) override { value = agi::ass::inline_string_decode(serialised); }
 
+			void Describe(json::Object& control) const override {
+				control["type"] = "choice";
+				control["value"] = value;
+				json::Array choices;
+				for (auto const& item : items) choices.push_back(item);
+				control["choices"] = std::move(choices);
+			}
+			void SetValue(json::UnknownElement const& element) override {
+				if (type_of(element) != Type::String || std::ranges::find(items, static_cast<json::String const&>(element)) == items.end())
+					throw AutomationError("it must be one of: " + agi::Join(", ", items));
+				value = static_cast<json::String const&>(element);
+			}
+
 			wxControl *Create(wxWindow *parent) override {
 				cw = new wxComboBox(parent, -1, to_wx(value), wxDefaultPosition, wxDefaultSize, to_wx(items), wxCB_READONLY, StringBinder(&value));
 				cw->SetToolTip(to_wx(hint));
@@ -370,6 +461,16 @@ namespace Automation4 {
 			bool CanSerialiseValue() const override { return true; }
 			std::string SerialiseValue() const override { return value ? "1" : "0"; }
 			void UnserialiseValue(std::string_view serialised) override { value = serialised != "0"; }
+
+			void Describe(json::Object& control) const override {
+				control["type"] = "checkbox";
+				control["text"] = label;
+				control["value"] = value;
+			}
+			void SetValue(json::UnknownElement const& element) override {
+				if (type_of(element) != Type::Boolean) throw AutomationError("it must be true or false");
+				value = static_cast<json::Boolean const&>(element);
+			}
 
 			wxControl *Create(wxWindow *parent) override {
 				cw = new wxCheckBox(parent, -1, to_wx(label));
@@ -455,6 +556,72 @@ namespace Automation4 {
 		}
 	}
 
+	void LuaDialog::AddDefaultButtons() {
+		if (!buttons.empty()) return;
+		buttons.emplace_back(wxID_OK, "");
+		buttons.emplace_back(wxID_CANCEL, "");
+	}
+
+	json::Object LuaDialog::Describe() const {
+		std::vector<LuaDialogControl const *> sorted;
+		for (auto const& control : controls) sorted.push_back(control.get());
+		std::ranges::stable_sort(sorted, {}, [](auto control) { return std::pair(control->y, control->x); });
+
+		json::Array described;
+		for (auto control : sorted) {
+			json::Object entry;
+			if (control->CanSerialiseValue()) entry["name"] = control->name;
+			control->Describe(entry);
+			if (!control->hint.empty()) entry["hint"] = control->hint;
+			entry["row"] = control->y;
+			described.push_back(std::move(entry));
+		}
+
+		json::Object dialog;
+		dialog["controls"] = std::move(described);
+		json::Array names;
+		for (auto const& [id, label] : buttons) names.push_back(label);
+		if (use_buttons && buttons.empty()) {
+			names.push_back("OK");
+			names.push_back("Cancel");
+		}
+		dialog["buttons"] = std::move(names);
+		return dialog;
+	}
+
+	void LuaDialog::Answer(json::Object const& values, std::optional<std::string> const& button) {
+		for (auto const& [name, value] : values) {
+			bool found = false;
+			for (auto& control : controls) {
+				if (control->name != name || !control->CanSerialiseValue()) continue;
+				found = true;
+				try {
+					control->SetValue(value);
+				}
+				catch (AutomationError const& e) {
+					throw AutomationError(agi::format("Wrong value for \"%s\": %s.", name, e.GetMessage()));
+				}
+			}
+			if (!found) throw AutomationError(agi::format("There is no control named \"%s\".", name));
+		}
+
+		if (!use_buttons) return;
+		bool standard = buttons.empty();
+		AddDefaultButtons();
+		for (size_t i = 0; i < buttons.size(); ++i) {
+			auto const& [id, label] = buttons[i];
+			bool found = button
+				? *button == (standard ? i == 0 ? "OK" : "Cancel" : label)
+				: id == wxID_OK || id == wxID_YES || id == wxID_SAVE || id == wxID_APPLY;
+			if (found) {
+				button_pushed = static_cast<int>(i);
+				return;
+			}
+		}
+		if (button) throw AutomationError(agi::format("There is no button named \"%s\".", *button));
+		button_pushed = 0;
+	}
+
 	wxWindow* LuaDialog::CreateWindow(wxWindow *parent) {
 		window = new wxPanel(parent);
 
@@ -484,10 +651,7 @@ namespace Automation4 {
 			return window;
 		}
 
-		if (buttons.size() == 0) {
-			buttons.emplace_back(wxID_OK, "");
-			buttons.emplace_back(wxID_CANCEL, "");
-		}
+		AddDefaultButtons();
 
 		auto dialog = static_cast<wxDialog *>(parent);
 		auto bs = new wxStdDialogButtonSizer;

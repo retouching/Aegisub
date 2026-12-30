@@ -62,6 +62,34 @@ namespace {
 	{
 		return to_wx(check_string(L, idx));
 	}
+
+	/// End the script as aegisub.cancel() does
+	[[noreturn]] void cancel(lua_State *L)
+	{
+		lua_pushnil(L);
+		throw error_tag();
+	}
+
+	/// Choose files in place of the user, if there is something to do so
+	/// @return false if the user has to choose
+	bool choose_files(lua_State *L, Automation4::FileDialog const& dialog)
+	{
+		bool unattended = false;
+		std::optional<std::vector<std::string>> files;
+		agi::dispatch::Main().Sync([&] {
+			if (!Automation4::Unattended::current) return;
+			unattended = true;
+			files = Automation4::Unattended::current->Answer(dialog);
+		});
+		if (!unattended) return false;
+		if (!files || files->empty()) cancel(L);
+
+		if (dialog.multiple)
+			push_value(L, *files);
+		else
+			push_value(L, files->front());
+		return true;
+	}
 }
 
 namespace Automation4 {
@@ -192,7 +220,7 @@ namespace Automation4 {
 		ProgressSink *ps = GetObjPointer(L, lua_upvalueindex(1));
 
 		LuaDialog dlg(L, true); // magically creates the config dialog structure etc
-		ps->ShowDialog(&dlg);
+		if (!ps->ShowDialog(&dlg)) cancel(L);
 
 		// more magic: puts two values on stack: button pushed and table with control results
 		return dlg.LuaReadBack(L);
@@ -206,6 +234,9 @@ namespace Automation4 {
 		wxString wildcard(check_wxstring(L, 4));
 		bool multiple = !!lua_toboolean(L, 5);
 		bool must_exist = lua_toboolean(L, 6) || lua_isnil(L, 6);
+
+		if (choose_files(L, {from_wx(message), from_wx(dir), from_wx(file), from_wx(wildcard), false, multiple, must_exist}))
+			return 1;
 
 		int flags = wxFD_OPEN;
 		if (multiple)
@@ -242,6 +273,9 @@ namespace Automation4 {
 		wxString file(check_wxstring(L, 3));
 		wxString wildcard(check_wxstring(L, 4));
 		bool prompt_overwrite = !lua_toboolean(L, 5);
+
+		if (choose_files(L, {from_wx(message), from_wx(dir), from_wx(file), from_wx(wildcard), true, false, false}))
+			return 1;
 
 		int flags = wxFD_SAVE;
 		if (prompt_overwrite)

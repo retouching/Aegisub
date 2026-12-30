@@ -192,6 +192,13 @@ namespace Automation4 {
 		/// Restore the control's value from a saved value in the script
 		virtual void UnserialiseValue([[maybe_unused]] std::string_view serialised) { }
 
+		/// Add what is specific to this kind of control to its description
+		virtual void Describe(json::Object& control) const = 0;
+
+		/// Set the value of the control before it is created
+		/// @throws AutomationError if it can't have this value
+		virtual void SetValue(json::UnknownElement const& value) = 0;
+
 		LuaDialogControl(lua_State *L);
 
 		/// Virtual destructor so this can safely be inherited from
@@ -213,6 +220,8 @@ namespace Automation4 {
 
 		wxWindow *window = nullptr;
 
+		void AddDefaultButtons();
+
 	public:
 		LuaDialog(lua_State *L, bool include_buttons);
 
@@ -224,5 +233,7 @@ namespace Automation4 {
 		wxWindow* CreateWindow(wxWindow *parent) override;
 		std::string Serialise() override;
 		void Unserialise(const std::string &serialised) override;
+		json::Object Describe() const override;
+		void Answer(json::Object const& values, std::optional<std::string> const& button) override;
 	};
 }
