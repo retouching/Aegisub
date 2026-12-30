@@ -13,6 +13,8 @@ The first version of this edition. Claude and GPT can work in the open window, a
 - Claude Code, Claude Desktop, Codex and other programs which speak MCP can connect to Aegisub. Turn it on in **View > Options > AI assistants**, where you also find the command to run once.
 - An assistant sees the video with its subtitles, zooms in on a part of it, and picks colors. It also sees the spectrum of the audio, to time lines.
 - It edits lines, times, styles and tags, draws shapes, sets clips, and lays text on a surface in perspective.
+- It has a guide to signs, which tells it how to cover the original, match it and check the result.
+- It measures how long the subtitles take to draw, and can make signs lighter for xy-VSFilter.
 - It opens the track you want from a file which has several, such as the English subtitles of an MKV.
 - It runs the commands of the menus and the macros of your scripts.
 - What it changes is marked *(AI)* in the undo history.

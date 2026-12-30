@@ -40,10 +40,11 @@ Any program which starts local MCP servers works. It needs the path of `aegisub-
 - "Find the lines which start before anyone speaks, and fix their times from the audio."
 - "Snap the times to the keyframes, then list the lines which are over 20 characters per second."
 - "Open the English subtitles of this MKV, the ones with the signs."
+- "The signs at 18:58 make playback stutter. Measure them, and make them lighter."
 - "Check the spelling, but leave the names."
 - "Run the karaoke templater on the opening."
 
-An assistant sees what it does through pictures of the video. When something moves, ask it to check its work on several frames.
+An assistant sees what it does through pictures of the video. When something moves, ask it to check its work on several frames. Before it works on a sign, it reads `get_sign_guide`, which tells how to cover the original, match it, check the edges and keep the lines quick to draw. If it doesn't, ask it to.
 
 To have text follow a sign, read the [guide to tracking](tracking.md) too.
 
@@ -57,7 +58,7 @@ To have text follow a sign, read the [guide to tracking](tracking.md) too.
 | Times | `shift_times`, `postprocess_timing`, `transform_framerate`, `match_karaoke` |
 | Styles and fonts | `set_style`, `delete_styles`, `manage_style_catalog`, `collect_fonts`, `manage_attachments` |
 | Text | `check_spelling` |
-| Seeing the video | `view_frame`, `view_contact_sheet`, `get_rendered_bounds`, `pick_colors`, `seek_video` |
+| Seeing the video | `view_frame`, `view_contact_sheet`, `get_rendered_bounds`, `measure_rendering`, `pick_colors`, `seek_video` |
 | Audio | `view_audio`, `get_audio_levels`, `play`, `stop` |
 | Typesetting | `get_line_geometry`, `set_tags`, `offset_position`, `set_perspective`, `set_clip`, `draw_shape`, `resample_resolution` |
 | Tracking | `track_region`, `track_points`, `place_track`, `list_tracks`, `get_track`, `view_track`, `show_track`, `correct_track`, `smooth_track`, `apply_track`, `delete_track` |

@@ -431,8 +431,25 @@ def test_view(env):
     center = (sign[0]["left"] + sign[0]["right"]) / 2, (sign[0]["top"] + sign[0]["bottom"]) / 2
     assert abs(center[0] - 320) < 4 and abs(center[1] - 180) < 8 and sign[0]["right"] - sign[0]["left"] > 80, sign
     assert call("get_rendered_bounds", ids=[lines[1]["id"]], frame=0)["lines"][0]["visible"] is False
-
     assert call("get_status")["video"]["current_frame"] == 0
+
+    # Colors are those of the video, even under a line
+    cover = call("draw_shape", first_frame=0, last_frame=59, style="Sign", tags="\\1c&H00FF00&",
+                 shapes=[{"type": "rectangle", "x": 0, "y": 0, "width": 640, "height": 360}])["ids"][0]
+    colors = [call("pick_colors", frame=0, points=[{"x": 300, "y": 300}], **show)["colors"][0]["hex"] for show in ({}, {"show": "all"})]
+    assert colors == ["#0000FF", "#00FF00"], colors
+
+    # How long it takes to draw
+    whole = call("measure_rendering", first_frame=0, last_frame=59)
+    assert whole["measured_frames"] == 60 and whole["frame_lasts_ms"] == 40 and whole["lines"] == 3 and whole["most_lines_in_a_frame"] == 2, whole
+    assert 0 < whole["average_ms"] <= whole["slowest_ms"] and 0 <= whole["slowest_frame"] < 60 and whole["renderer"] == "libass", whole
+    alone = call("measure_rendering", first_frame=0, last_frame=9, ids=[cover])
+    assert alone["lines"] == 1 and alone["lines_per_frame"] == 1 and alone["measured_frames"] == 10, alone
+    message = fails(call, "measure_rendering", first_frame=0, last_frame=9, ids=[lines[1]["id"]])
+    assert "No line" in message, message
+    assert "before" in fails(call, "measure_rendering", first_frame=9, last_frame=0)
+    call("undo")
+
     call.text("seek_video", frame=12)
     assert call("get_status")["video"]["current_frame"] == 12
     assert view(call, "view_frame")[0]["frame"] == 12

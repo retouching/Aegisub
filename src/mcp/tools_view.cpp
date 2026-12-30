@@ -18,6 +18,7 @@
 /// @brief MCP tools which show the video
 /// @ingroup mcp
 
+#include "edit_lines.h"
 #include "request.h"
 
 #include "../ass_attachment.h"
@@ -27,6 +28,7 @@
 #include "../ass_style.h"
 #include "../async_video_provider.h"
 #include "../include/aegisub/context.h"
+#include "../options.h"
 #include "../project.h"
 #include "../video_controller.h"
 #include "../video_frame.h"
@@ -38,6 +40,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 namespace mcp {
 namespace {
@@ -220,6 +223,15 @@ void ViewContactSheet(std::shared_ptr<Request> const& request) {
 	}
 }
 
+/// Copy the script without its lines
+std::shared_ptr<AssFile> CopyWithoutLines(agi::Context *c) {
+	auto subs = std::make_shared<AssFile>();
+	subs->Info = c->ass->Info;
+	for (auto const& style : c->ass->Styles) subs->Styles.push_back(*new AssStyle(style));
+	subs->Attachments = c->ass->Attachments;
+	return subs;
+}
+
 void GetRenderedBounds(std::shared_ptr<Request> const& request) {
 	auto c = request->c;
 	auto lines = request->FindLines(*request->Get<std::vector<int>>("ids"));
@@ -238,10 +250,7 @@ void GetRenderedBounds(std::shared_ptr<Request> const& request) {
 
 	for (auto line : lines) {
 		// Each line is rendered on its own to tell it from the others
-		auto subs = std::make_shared<AssFile>();
-		subs->Info = c->ass->Info;
-		for (auto const& style : c->ass->Styles) subs->Styles.push_back(*new AssStyle(style));
-		subs->Attachments = c->ass->Attachments;
+		auto subs = CopyWithoutLines(c);
 		subs->Events.push_back(*new AssDialogue(*line));
 		subs->Events.back().Comment = false;
 
@@ -270,6 +279,62 @@ void GetRenderedBounds(std::shared_ptr<Request> const& request) {
 			Request::FinishAsync(request, JsonResult(result));
 		});
 	}
+}
+
+void MeasureRendering(std::shared_ptr<Request> const& request) {
+	auto c = request->c;
+	int first = CheckFrame(c, *request->Get<int>("first_frame")), last = CheckFrame(c, *request->Get<int>("last_frame"));
+	if (last < first) throw ToolError("last_frame is before first_frame.");
+	if (last - first >= 2000) throw ToolError("That is too long. Measure one shot at a time, up to 2000 frames.");
+	auto const& timecodes = c->project->Timecodes();
+	int begin = timecodes.TimeAtFrame(first), end = timecodes.TimeAtFrame(last);
+
+	// Lines which aren't shown there would only be read
+	auto subs = CopyWithoutLines(c);
+	std::vector<std::pair<int, int>> shown;
+	auto add = [&](AssDialogue const& line) {
+		if (line.Comment || line.Start > end || line.End <= begin) return;
+		subs->Events.push_back(*new AssDialogue(line));
+		shown.emplace_back(line.Start, line.End);
+	};
+	if (auto ids = request->Get<std::vector<int>>("ids")) {
+		for (auto line : InScriptOrder(request->FindLines(*ids))) add(*line);
+	}
+	else {
+		for (auto const& line : c->ass->Events) add(line);
+	}
+	if (shown.empty()) throw ToolError("No line is shown in these frames.");
+
+	std::vector<double> times;
+	size_t most = 0, total = 0;
+	for (int frame = first; frame <= last; ++frame) {
+		int time = timecodes.TimeAtFrame(frame);
+		size_t count = std::ranges::count_if(shown, [=](auto const& line) { return line.first <= time && time < line.second; });
+		most = std::max(most, count);
+		total += count;
+		times.push_back(time);
+	}
+	double available = last > first ? static_cast<double>(end - begin) / (last - first) : 1000 / timecodes.FPS();
+
+	auto info = std::make_shared<json::Object>();
+	auto& result = *info;
+	result["renderer"] = OPT_GET("Subtitle/Provider")->GetString();
+	result["lines"] = static_cast<int>(shown.size());
+	result["lines_per_frame"] = Round(static_cast<double>(total) / times.size());
+	result["most_lines_in_a_frame"] = static_cast<int>(most);
+	result["frame_lasts_ms"] = Round(available);
+	Video(c).TimeAsync(times, subs, 15000, [=](std::vector<double> durations, std::string const& error) {
+		if (durations.empty())
+			return Request::FinishAsync(request, agi::mcp::TextResult("Could not draw the subtitles: " + error, true));
+		auto& result = *info;
+		auto slowest = std::ranges::max_element(durations);
+		result["measured_frames"] = static_cast<int>(durations.size());
+		result["average_ms"] = Round(std::accumulate(durations.begin(), durations.end(), 0.) / durations.size());
+		result["slowest_ms"] = Round(*slowest);
+		result["slowest_frame"] = first + static_cast<int>(slowest - durations.begin());
+		result["too_slow_frames"] = static_cast<int>(std::ranges::count_if(durations, [=](double time) { return time > available; }));
+		Request::FinishAsync(request, JsonResult(result));
+	});
 }
 
 void PickColors(std::shared_ptr<Request> const& request) {
@@ -335,6 +400,8 @@ void AddViewTools(ToolMap& tools) {
 	tools["view_frame"] = ViewFrame;
 	tools["view_contact_sheet"] = ViewContactSheet;
 	tools["get_rendered_bounds"] = GetRenderedBounds;
+	tools["get_sign_guide"] = Immediate([](Request&) { return agi::mcp::TextResult(std::string(agi::mcp::SignGuide())); });
+	tools["measure_rendering"] = MeasureRendering;
 	tools["pick_colors"] = PickColors;
 	tools["seek_video"] = Immediate(SeekVideo);
 }

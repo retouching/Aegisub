@@ -150,6 +150,16 @@ public:
 	/// request is honored.
 	void RenderAsync(RenderRequest request, RenderCallback callback);
 
+	/// Called from the worker thread with how long each frame took in
+	/// milliseconds, or with an error message
+	using TimingCallback = std::function<void (std::vector<double>, std::string const&)>;
+
+	/// @brief Measure how long drawing the subtitles takes, without the video
+	/// @param times Times of the frames in milliseconds
+	/// @param replacement Subtitles to use instead of those of the project
+	/// @param limit Stop once this many milliseconds have gone by
+	void TimeAsync(std::vector<double> times, std::shared_ptr<AssFile> replacement, double limit, TimingCallback callback);
+
 	/// Ask the video provider to change YCbCr matrices
 	void SetColorSpace(agi::ycbcr::Header matrix);
 

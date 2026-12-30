@@ -222,6 +222,22 @@ std::vector<Tool> MakeTools() {
 			"max_size": {"type": "integer", "minimum": 256, "maximum": 2048, "description": "Width of the image in pixels, 1568 by default"}
 		})"));
 
+	tools.push_back(AppTool(ReadOnly, "get_sign_guide",
+		"Read how to replace the text of a sign so that it looks like a part of the picture: covering it, matching it, following "
+		"it, hiding it behind someone, checking it, and keeping it quick to draw. Read it once before this kind of work.",
+		"{}"));
+
+	tools.push_back(AppTool(ReadOnly, "measure_rendering",
+		"Measure how long drawing the subtitles takes in each frame of a shot, with the renderer Aegisub uses here. Playback stutters "
+		"when it comes close to frame_lasts_ms, and slower computers than this one need a margin. Use ids to find which lines take "
+		"the most. get_sign_guide tells how to make them lighter.",
+		R"({
+			"first_frame": {"type": "integer", "description": "First frame of the shot"},
+			"last_frame": {"type": "integer", "description": "Last frame of the shot"},
+			"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "description": "Only draw these lines. All of them by default"}
+		})",
+		{"first_frame", "last_frame"}));
+
 	tools.push_back(AppTool(ReadOnly, "get_rendered_bounds",
 		"Measure where lines appear on the video, with their borders and shadows, in the script's coordinates. Each line "
 		"is rendered on its own: when several lines would overlap, Aegisub moves those without \\pos out of the way, "
@@ -617,7 +633,8 @@ std::vector<Tool> MakeTools() {
 		{"ids", "shapes"}));
 
 	tools.push_back(AppTool(Reversible, "draw_shape",
-		"Draw filled shapes on the video with a subtitle line, for instance to cover a sign before writing over it. "
+		"Draw filled shapes on the video with a subtitle line, for instance to cover a sign before writing over it. Over a pattern, "
+		"draw one for each zone of color, each on its own layer. "
 		"It has no outline nor shadow, and the primary color of its style unless tags say otherwise. Look at the result with view_frame, "
 		"and give the id to correct it.",
 		R"({

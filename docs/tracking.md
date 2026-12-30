@@ -71,6 +71,14 @@ It draws the outline every few frames, and more often where the shape changes. A
 
 Each line becomes several ones. The original line stays above them as a comment, so that you can change it and start again. Where the movement is steady, each of them lasts for several frames, with `\move` for the position and `\t` for the size and the rotation. Where it isn't, there is one for each frame.
 
-A long shot makes many lines: 10 seconds at 24 frames per second are 240 of them, for the text, and as many for the shape which covers the original.
+A long and uneven shot makes many lines: 10 seconds at 24 frames per second are 240 of them, for the text, and as many for the shape which covers the original. There are none for the frames in which the text would be outside of the picture.
+
+## When playback stutters
+
+Aegisub and most players for Windows can draw subtitles with xy-VSFilter, which is several times slower than libass when many texts change their size at once. If a shot stutters, tell the assistant:
+
+- "The chart at 18:58 stutters with xy-VSFilter. Measure it, and make it lighter."
+
+It can measure how long each frame takes with the renderer you use, find the lines which take the most, and make them again in a way which is quicker to draw. The file has more lines then, but looks the same.
 
 A text of several rows seen from the side looks better with one line for each row.

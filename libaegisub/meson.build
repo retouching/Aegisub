@@ -52,6 +52,7 @@ libaegisub_src = [
     'common/mcp/window_server.cpp',
     'common/mcp/local_socket.cpp',
     'common/mcp/session.cpp',
+    'common/mcp/guide.cpp',
     'common/mcp/tools.cpp',
 
     'motion/projection.cpp',

@@ -57,6 +57,9 @@ struct Tool {
 /// describe the tools even when Aegisub isn't running.
 std::span<const Tool> Tools();
 
+/// How to replace the text of a sign, for models
+std::string_view SignGuide();
+
 /// @return nullptr if there is no such tool
 Tool const* FindTool(std::string_view name);
 

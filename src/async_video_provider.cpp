@@ -26,6 +26,7 @@
 #include <libaegisub/dispatch.h>
 
 #include <boost/gil.hpp>
+#include <chrono>
 
 enum {
 	NEW_SUBS_FILE = -1,
@@ -175,6 +176,40 @@ void AsyncVideoProvider::RenderAsync(RenderRequest request, RenderCallback callb
 			frame.reset();
 		}
 		callback(frame, error);
+	});
+}
+
+void AsyncVideoProvider::TimeAsync(std::vector<double> times, std::shared_ptr<AssFile> replacement, double limit, TimingCallback callback) {
+	worker->Async([=, this, times = std::move(times), callback = std::move(callback)] {
+		using Clock = std::chrono::steady_clock;
+		using Milliseconds = std::chrono::duration<double, std::milli>;
+		std::vector<double> durations;
+		std::string error;
+		try {
+			if (!subs_provider) throw agi::InternalError("There is nothing to draw subtitles with");
+			// What is measured has to be all of the script
+			single_frame = NEW_SUBS_FILE;
+			AssFixStylesFilter::ProcessSubs(replacement.get());
+			subs_provider->LoadSubtitles(replacement.get());
+			auto const blank = GetBlankFrame(false);
+			auto frame = blank;
+			// Fonts are loaded the first time
+			subs_provider->DrawSubtitles(frame, times.front() / 1000.);
+			auto begin = Clock::now();
+			for (double time : times) {
+				frame.data = blank.data;
+				auto start = Clock::now();
+				subs_provider->DrawSubtitles(frame, time / 1000.);
+				auto end = Clock::now();
+				durations.push_back(Milliseconds(end - start).count());
+				if (Milliseconds(end - begin).count() > limit) break;
+			}
+		}
+		catch (agi::Exception const& e) {
+			error = e.GetMessage();
+			durations.clear();
+		}
+		callback(std::move(durations), error);
 	});
 }
 
