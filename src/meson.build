@@ -103,6 +103,7 @@ aegisub_src = files(
     'mcp/request.cpp',
     'mcp/server.cpp',
     'mcp/tools_audio.cpp',
+    'mcp/tools_draw.cpp',
     'mcp/tools_edit.cpp',
     'mcp/tools_files.cpp',
     'mcp/tools_read.cpp',

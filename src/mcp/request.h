@@ -102,6 +102,7 @@ std::string FieldValue(std::string value);
 void AddImage(json::Object& result, agi::Image const& image);
 
 void AddAudioTools(ToolMap& tools);
+void AddDrawTools(ToolMap& tools);
 void AddEditTools(ToolMap& tools);
 void AddFileTools(ToolMap& tools);
 void AddReadTools(ToolMap& tools);

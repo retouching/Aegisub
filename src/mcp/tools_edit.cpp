@@ -18,10 +18,9 @@
 /// @brief MCP tools which edit the lines of the script
 /// @ingroup mcp
 
+#include "edit_lines.h"
 #include "request.h"
 
-#include "../ass_dialogue.h"
-#include "../ass_file.h"
 #include "../compat.h"
 #include "../include/aegisub/context.h"
 #include "../project.h"
@@ -40,35 +39,6 @@
 namespace mcp {
 namespace {
 using agi::mcp::GetArgument;
-using LineIterator = EntryList<AssDialogue>::iterator;
-
-/// Get the result of a change, with the lines the caller may want to use next
-json::Object Result(agi::Context *c, std::vector<AssDialogue *> const& lines, bool show_ids) {
-	json::Object result;
-	result["revision"] = c->subsController->GetRevision();
-
-	std::set<std::string> missing;
-	json::Array ids;
-	for (auto line : lines) {
-		ids.push_back(line->Id);
-		if (!c->ass->GetStyle(line->Style)) missing.insert(line->Style);
-	}
-	if (show_ids) result["ids"] = std::move(ids);
-	if (!missing.empty()) {
-		json::Array names;
-		for (auto const& name : missing) names.push_back(name);
-		result["missing_styles"] = std::move(names);
-	}
-	return JsonResult(result);
-}
-
-/// Sort lines as in the script, and drop those given twice
-std::vector<AssDialogue *> InScriptOrder(std::vector<AssDialogue *> lines) {
-	std::ranges::sort(lines, {}, &AssDialogue::Row);
-	auto duplicates = std::ranges::unique(lines);
-	lines.erase(duplicates.begin(), duplicates.end());
-	return lines;
-}
 
 int TimeAtFrame(agi::Context *c, int frame, agi::vfr::Time type) {
 	auto const& timecodes = c->project->Timecodes();
@@ -76,10 +46,9 @@ int TimeAtFrame(agi::Context *c, int frame, agi::vfr::Time type) {
 		throw ToolError("Frame numbers need an open video or timecodes file.");
 	return timecodes.TimeAtFrame(frame, type);
 }
+}
 
-/// Change the members of a line which a client gave
-/// @return The kind of change, for the commit
-int Edit(agi::Context *c, json::Object const& fields, AssDialogueBase& line) {
+int EditLine(agi::Context *c, json::Object const& fields, AssDialogueBase& line) {
 	int type = 0;
 	auto set = [&](auto& member, auto const& value, int kind) {
 		if (member == value) return;
@@ -122,8 +91,20 @@ int Edit(agi::Context *c, json::Object const& fields, AssDialogueBase& line) {
 	return type;
 }
 
-/// Get where to put lines, from the arguments before and after
-std::optional<LineIterator> Position(Request const& request) {
+std::unique_ptr<AssDialogue> MakeLine(agi::Context *c, json::Object const& fields, std::string const& what) {
+	if (!fields.contains("start_ms") && !fields.contains("first_frame"))
+		throw ToolError(what + " needs start_ms or first_frame.");
+	if (!fields.contains("end_ms") && !fields.contains("last_frame"))
+		throw ToolError(what + " needs end_ms or last_frame.");
+
+	auto line = std::make_unique<AssDialogue>();
+	EditLine(c, fields, *line);
+	if (line->End < line->Start)
+		throw ToolError(what + " ends before it starts.");
+	return line;
+}
+
+std::optional<EntryList<AssDialogue>::iterator> GetPosition(Request const& request) {
 	auto before = request.Get<int>("before");
 	auto after = request.Get<int>("after");
 	if (before && after)
@@ -132,6 +113,34 @@ std::optional<LineIterator> Position(Request const& request) {
 	if (before) return ass->iterator_to(*request.FindLine(*before));
 	if (after) return std::next(ass->iterator_to(*request.FindLine(*after)));
 	return {};
+}
+
+json::Object EditResult(agi::Context *c, std::vector<AssDialogue *> const& lines, bool show_ids) {
+	json::Object result;
+	result["revision"] = c->subsController->GetRevision();
+
+	std::set<std::string> missing;
+	json::Array ids;
+	for (auto line : lines) {
+		ids.push_back(line->Id);
+		if (!c->ass->GetStyle(line->Style)) missing.insert(line->Style);
+	}
+	if (show_ids) result["ids"] = std::move(ids);
+	if (!missing.empty()) {
+		json::Array names;
+		for (auto const& name : missing) names.push_back(name);
+		result["missing_styles"] = std::move(names);
+	}
+	return JsonResult(result);
+}
+
+namespace {
+/// Sort lines as in the script, and drop those given twice
+std::vector<AssDialogue *> InScriptOrder(std::vector<AssDialogue *> lines) {
+	std::ranges::sort(lines, {}, &AssDialogue::Row);
+	auto duplicates = std::ranges::unique(lines);
+	lines.erase(duplicates.begin(), duplicates.end());
+	return lines;
 }
 
 /// Take lines out of the script and commit. The selection and the active line
@@ -179,21 +188,12 @@ void RemoveLines(agi::Context *c, std::vector<AssDialogue *> const& lines, wxStr
 
 json::Object AddLines(Request& request) {
 	auto c = request.c;
-	auto position = Position(request).value_or(c->ass->Events.end());
+	auto position = GetPosition(request).value_or(c->ass->Events.end());
 
 	// Only touch the script once everything is known to be fine
 	std::vector<std::unique_ptr<AssDialogue>> added;
 	for (json::Object const& fields : static_cast<json::Array const&>(*agi::json_util::find(request.Arguments(), "lines"))) {
-		if (!fields.contains("start_ms") && !fields.contains("first_frame"))
-			throw ToolError(agi::format("lines[%d] needs start_ms or first_frame.", added.size()));
-		if (!fields.contains("end_ms") && !fields.contains("last_frame"))
-			throw ToolError(agi::format("lines[%d] needs end_ms or last_frame.", added.size()));
-
-		auto line = std::make_unique<AssDialogue>();
-		Edit(c, fields, *line);
-		if (line->End < line->Start)
-			throw ToolError(agi::format("lines[%d] ends before it starts.", added.size()));
-		added.push_back(std::move(line));
+		added.push_back(MakeLine(c, fields, agi::format("lines[%d]", added.size())));
 	}
 
 	std::vector<AssDialogue *> lines;
@@ -202,7 +202,7 @@ json::Object AddLines(Request& request) {
 		c->ass->Events.insert(position, *line.release());
 	}
 	Commit(c, _("add lines"), AssFile::COMMIT_DIAG_ADDREM);
-	return Result(c, lines, true);
+	return EditResult(c, lines, true);
 }
 
 json::Object UpdateLines(Request& request) {
@@ -216,7 +216,7 @@ json::Object UpdateLines(Request& request) {
 		for (auto line : request.FindLines(*GetArgument<std::vector<int>>(change, "ids"))) {
 			auto [it, is_new] = index.try_emplace(line, edited.size());
 			if (is_new) edited.emplace_back(line, *line);
-			type |= Edit(c, change, edited[it->second].second);
+			type |= EditLine(c, change, edited[it->second].second);
 		}
 	}
 	for (auto const& [line, fields] : edited) {
@@ -232,13 +232,13 @@ json::Object UpdateLines(Request& request) {
 		lines.push_back(line);
 	}
 	Commit(c, _("edit lines"), type);
-	return Result(c, lines, false);
+	return EditResult(c, lines, false);
 }
 
 json::Object DeleteLines(Request& request) {
 	auto lines = InScriptOrder(request.FindLines(*request.Get<std::vector<int>>("ids")));
 	RemoveLines(request.c, lines, _("delete lines"));
-	return Result(request.c, {}, false);
+	return EditResult(request.c, {}, false);
 }
 
 json::Object DuplicateLines(Request& request) {
@@ -250,12 +250,12 @@ json::Object DuplicateLines(Request& request) {
 		c->ass->Events.insert(position, *line);
 	}
 	Commit(c, _("duplicate lines"), AssFile::COMMIT_DIAG_ADDREM);
-	return Result(c, lines, true);
+	return EditResult(c, lines, true);
 }
 
 json::Object MoveLines(Request& request) {
 	auto c = request.c;
-	auto position = Position(request);
+	auto position = GetPosition(request);
 	if (!position) throw ToolError("Give either before or after.");
 
 	auto lines = request.FindLines(*request.Get<std::vector<int>>("ids"));
@@ -271,7 +271,7 @@ json::Object MoveLines(Request& request) {
 		c->ass->Events.insert(*position, *line);
 	}
 	Commit(c, _("move lines"), AssFile::COMMIT_ORDER);
-	return Result(c, {}, false);
+	return EditResult(c, {}, false);
 }
 
 json::Object SplitLine(Request& request) {
@@ -300,7 +300,7 @@ json::Object SplitLine(Request& request) {
 		if (texts) parts[i]->Text = boost::replace_all_copy((*texts)[i], "\n", "\\N");
 	}
 	Commit(c, _("split"), AssFile::COMMIT_DIAG_ADDREM | AssFile::COMMIT_DIAG_FULL);
-	return Result(c, parts, true);
+	return EditResult(c, parts, true);
 }
 
 json::Object JoinLines(Request& request) {
@@ -326,7 +326,7 @@ json::Object JoinLines(Request& request) {
 	first->Text = text;
 	first->End = end;
 	RemoveLines(c, {lines.begin() + 1, lines.end()}, _("join lines"), AssFile::COMMIT_DIAG_FULL);
-	return Result(c, {first}, true);
+	return EditResult(c, {first}, true);
 }
 
 json::Object SortLines(Request& request) {
@@ -346,7 +346,7 @@ json::Object SortLines(Request& request) {
 	}
 	c->ass->Sort(compare, limit);
 	Commit(c, _("sort"), AssFile::COMMIT_ORDER);
-	return Result(c, {}, false);
+	return EditResult(c, {}, false);
 }
 
 template<bool (SubsController::*IsEmpty)() const, wxString (SubsController::*Description)() const, void (SubsController::*Step)()>

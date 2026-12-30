@@ -7417,6 +7417,18 @@ msgstr "Synchronisation audio"
 msgid "%s (AI)"
 msgstr "%s (IA)"
 
+#: src/mcp/tools_draw.cpp
+msgid "edit tags"
+msgstr "modifier des balises"
+
+#: src/mcp/tools_draw.cpp
+msgid "edit clip"
+msgstr "modifier un clip"
+
+#: src/mcp/tools_draw.cpp
+msgid "draw a shape"
+msgstr "dessiner une forme"
+
 #: src/mcp/tools_edit.cpp
 msgid "add lines"
 msgstr "ajouter des lignes"

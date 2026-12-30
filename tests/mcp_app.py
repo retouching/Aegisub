@@ -479,6 +479,87 @@ def test_styles(env):
     assert "several lines" in fails(call, "set_script_info", entries=[{"name": "Title", "value": "a\n[Events]"}])
 
 
+def test_draw(env):
+    _, call = env.start(env.write("draw.ass", SCRIPT), write_video(env.directory / "draw.y4m"))
+    wait_until(lambda: call("get_status")["video"])
+    first, sign = (line["id"] for line in call("list_lines")["lines"][:2])
+
+    def text(id):
+        return call("list_lines", ids=[id])["lines"][0]["text"]
+
+    def bounds(id, frame):
+        line = call("get_rendered_bounds", ids=[id], frame=frame)["lines"][0]
+        return [line[side] for side in ("left", "top", "right", "bottom")]
+
+    def near(actual, expected, tolerance=2.5):
+        return all(abs(a - b) <= tolerance for a, b in zip(actual, expected, strict=True))
+
+    def colors(frame, *points):
+        result = call("pick_colors", frame=frame, points=[{"x": x, "y": y} for x, y in points])
+        return [color["hex"] for color in result["colors"]]
+
+    # Tags
+    call("set_tags", ids=[first, sign], tags="\\pos(100,50)\\blur0.5\\1c&H00FF00&")
+    assert text(first) == "{\\pos(100,50)\\blur0.5\\1c&H00FF00&}Bonjour, ça va ?", text(first)
+    assert text(sign) == "{\\pos(100,50)\\blur0.5\\1c&H00FF00&}PANNEAU", text(sign)
+    call("set_tags", ids=[sign], tags="\\move(1,2,3,4)\\t(\\fs10)\\t(0,5,\\fs20)\\c&HFF0000&", remove=["blur"])
+    assert text(sign) == "{\\move(1,2,3,4)\\t(\\fs10)\\t(0,5,\\fs20)\\c&HFF0000&}PANNEAU", text(sign)
+    call("set_tags", ids=[sign], remove=["\\move", "\\t", "\\c"])
+    assert text(sign) == "PANNEAU", text(sign)
+    assert "isn't an override tag" in fails(call, "set_tags", ids=[sign], tags="\\nope3")
+    assert "Give tags" in fails(call, "set_tags", ids=[sign])
+
+    # Positions
+    geometry = call("get_line_geometry", ids=[sign])["lines"][0]
+    assert geometry["position"] == {"x": 320, "y": 180} and not geometry["has_position"], geometry
+    call("offset_position", ids=[sign, sign], x=10.5, y=-20)
+    assert text(sign) == "{\\pos(330.5,160)}PANNEAU", text(sign)
+    call("set_tags", ids=[sign], tags="\\move(0,0,10,20,100,200)\\org(5,5)\\clip(1,2,30,40)\\frz30\\fscx50")
+    call("offset_position", ids=[sign], x=1, y=2)
+    assert text(sign) == "{\\frz30\\fscx50\\move(1,2,11,22,100,200)\\org(6,7)\\clip(2,4,31,42)}PANNEAU", text(sign)
+    geometry = call("get_line_geometry", ids=[sign])["lines"][0]
+    assert geometry["move"] == {"to": {"x": 11, "y": 22}, "from_ms": 100, "to_ms": 200} and geometry["origin"] == {"x": 6, "y": 7}, geometry
+    assert geometry["rotation"]["z"] == 30 and geometry["scale"] == {"x": 50, "y": 100}, geometry
+    assert geometry["clip"] == {"path": "m 2 4 l 31 4 31 42 2 42", "inverse": False}, geometry
+    call("set_tags", ids=[sign], tags="\\iclip(2,m 0 0 l 10 0 10 10)", remove=["\\org"])
+    call("offset_position", ids=[sign], x=1, y=2)
+    assert "\\iclip(2,m 2 4 l 12 4 12 14)" in text(sign), text(sign)
+
+    # Shapes land where they should
+    shape = call("draw_shape", first_frame=10, last_frame=20, style="Sign", layer=5, tags="\\1c&H00FF00&",
+                 shapes=[{"type": "ellipse", "x": 200, "y": 100, "width": 120, "height": 60}])["ids"][0]
+    assert near(bounds(shape, 15), [200, 100, 320, 160]), bounds(shape, 15)
+    assert colors(15, (260, 130), (204, 104), (196, 130)) == ["#00FF00", "#0000FF", "#0000FF"], colors(15, (260, 130), (204, 104), (196, 130))
+    assert colors(21, (260, 130)) == ["#0000FF"] and colors(9, (260, 130)) == ["#0000FF"]
+    before = text(shape)
+    call("draw_shape", id=shape, last_frame=30, shapes=[
+        {"type": "rectangle", "x": -20, "y": 10.5, "width": 60, "height": 40},
+        {"type": "polygon", "points": [400, 200, 500, 200, 450, 300]}])
+    assert near(bounds(shape, 30), [0, 10.5, 500, 300]), bounds(shape, 30)
+    assert "\\pos(-20,10.5)" in text(shape) and "\\1c&H00FF00&" in text(shape), text(shape)
+    found = colors(30, (20, 30), (450, 230), (410, 280))
+    assert found == ["#00FF00", "#00FF00", "#0000FF"], found
+    call("undo")
+    assert text(shape) == before
+    call("draw_shape", id=shape, shapes=[{"type": "curve", "points": [100, 100, 300, 100, 300, 300, 100, 300]}])
+    left, top, right, bottom = bounds(shape, 15)
+    assert 70 < left < 95 and 70 < top < 95 and 305 < right < 330 and 305 < bottom < 330, bounds(shape, 15)
+    assert "isn't a drawing" in fails(call, "draw_shape", id=first, shapes=[{"type": "path", "path": "m 0 0 l 1 1 2 0"}])
+    assert "needs a path" in fails(call, "draw_shape", id=shape, shapes=[{"type": "path", "path": "?"}])
+    assert "shapes[0] needs width" in fails(call, "set_clip", ids=[first], shapes=[{"type": "ellipse", "x": 1, "y": 2}])
+    assert "two numbers" in fails(call, "set_clip", ids=[first], shapes=[{"type": "polygon", "points": [1, 2, 3, 4, 5, 6, 7]}])
+
+    # Hide a banner behind the square, whose center is at (170, 134) on frame 15
+    call("draw_shape", id=shape, shapes=[{"type": "rectangle", "x": 0, "y": 100, "width": 640, "height": 80}])
+    call("set_clip", ids=[shape], inverse=True, shapes=[{"type": "polygon", "points": [150, 110, 190, 110, 190, 150, 150, 150, 140, 130]}])
+    found = colors(15, (170, 130), (152, 145), (140, 105), (200, 130))
+    assert found == ["#FE0000", "#FE0000", "#00FF00", "#00FF00"], found
+    view(call, "view_frame", frame=15)
+    call("set_clip", ids=[shape], shapes=[{"type": "rectangle", "x": 0, "y": 100, "width": 100, "height": 40}])
+    assert "\\clip(0,100,100,140)" in text(shape) and "iclip" not in text(shape), text(shape)
+    assert near(bounds(shape, 15), [0, 100, 100, 140]), bounds(shape, 15)
+
+
 def test_files(env):
     path = env.write("files.ass", SCRIPT)
     other = env.write("other.ass", SCRIPT.replace("PANNEAU", "AUTRE"))

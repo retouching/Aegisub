@@ -72,6 +72,26 @@ enum Effect {
 	"comment": {"type": "boolean", "description": "Is this a comment, which isn't shown on the video?"}
 )"
 
+#define SHAPES R"("shapes": {
+	"type": "array",
+	"minItems": 1,
+	"description": "Shapes, in the script's coordinates. They are filled where they overlap",
+	"items": {
+		"type": "object",
+		"properties": {
+			"type": {"type": "string", "enum": ["rectangle", "ellipse", "polygon", "curve", "path"], "description": "rectangle and ellipse need x, y, width and height, polygon and curve need points, and path needs path. curve is a closed smooth curve through all the points"},
+			"x": {"type": "number", "description": "Left side"},
+			"y": {"type": "number", "description": "Top side"},
+			"width": {"type": "number", "minimum": 0},
+			"height": {"type": "number", "minimum": 0},
+			"radius": {"type": "number", "minimum": 0, "description": "Radius of the corners of a rectangle"},
+			"points": {"type": "array", "items": {"type": "number"}, "minItems": 6, "description": "Coordinates of the points: x1, y1, x2, y2..."},
+			"path": {"type": "string", "description": "Drawing commands of ASS, such as m 0 0 l 10 0 10 10"}
+		},
+		"required": ["type"]
+	}
+})"
+
 /// A tool implemented by Aegisub
 Tool AppTool(Effect effect, const char *name, const char *description, const char *properties, std::vector<std::string> required = {}) {
 	json::Object schema;
@@ -409,6 +429,72 @@ std::vector<Tool> MakeTools() {
 			)" EXPECTED_REVISION R"(
 		})"));
 
+	tools.push_back(AppTool(ReadOnly, "get_line_geometry",
+		"Get where lines are and how they are transformed, from their override tags and style: position, movement, origin of the "
+		"rotations, alignment, rotation, scale, shear and clip. This doesn't take \\t into account. Use get_rendered_bounds for the "
+		"area they really take.",
+		R"({
+			"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 1000, "description": "IDs of the lines"}
+		})",
+		{"ids"}));
+
+	tools.push_back(AppTool(Reversible, "set_tags",
+		"Set override tags at the start of lines, in place of the same tags there. The rest of the text stays the same. For "
+		"instance \\pos(320,50)\\frz15\\blur0.6, or \\move, \\fad, \\t, \\an, \\fscx or \\1c.",
+		R"({
+			"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "description": "IDs of the lines"},
+			"tags": {"type": "string", "description": "Tags to set, without the braces"},
+			"remove": {"type": "array", "items": {"type": "string"}, "description": "Names of tags to remove from the whole text first, such as \\clip"},
+			)" EXPECTED_REVISION R"(
+		})",
+		{"ids"}));
+
+	tools.push_back(AppTool(Reversible, "offset_position",
+		"Move lines on the screen by a distance, along with their \\pos, \\move, \\org and \\clip. Lines without a position get one, "
+		"where they would be by default plus the distance.",
+		R"({
+			"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "description": "IDs of the lines"},
+			"x": {"type": "number", "description": "Distance to the right, in the script's coordinates"},
+			"y": {"type": "number", "description": "Distance to the bottom"},
+			"move_clip": {"type": "boolean", "description": "Move the clip along, true by default"},
+			)" EXPECTED_REVISION R"(
+		})",
+		{"ids", "x", "y"}));
+
+	tools.push_back(AppTool(Reversible, "set_clip",
+		"Only show the part of lines which is inside some shapes, or outside of them, for instance to put a sign behind "
+		"someone. Replaces the clip they have. Look at the result with view_frame. The user can then adjust it with the "
+		"clip tools. To remove a clip, use set_tags.",
+		R"({
+			"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "description": "IDs of the lines"},
+			)" SHAPES R"(,
+			"inverse": {"type": "boolean", "description": "Hide what is inside the shapes instead"},
+			)" EXPECTED_REVISION R"(
+		})",
+		{"ids", "shapes"}));
+
+	tools.push_back(AppTool(Reversible, "draw_shape",
+		"Draw filled shapes on the video with a subtitle line, for instance to cover a sign before writing over it. "
+		"It has no outline nor shadow, and the primary color of its style unless tags say otherwise. Look at the result with view_frame, "
+		"and give the id to correct it.",
+		R"({
+			)" SHAPES R"(,
+			"tags": {"type": "string", "description": "Override tags for the line, such as \\1c&H203040&\\blur1. \\pos is already set"},
+			"id": {"type": "integer", "description": "Change the shapes of this line instead of adding one. What isn't given stays the same"},
+			"start_ms": {"type": "integer", "minimum": 0, "description": "Start time"},
+			"end_ms": {"type": "integer", "minimum": 0, "description": "End time"},
+			"first_frame": {"type": "integer", "description": "First video frame to show it on, instead of start_ms"},
+			"last_frame": {"type": "integer", "description": "Last video frame to show it on, instead of end_ms"},
+			"style": {"type": "string", "description": "Style of the line"},
+			"layer": {"type": "integer", "minimum": 0, "description": "Layer of the line. Higher ones are drawn above"},
+			"actor": {"type": "string", "description": "Actor of the line"},
+			"effect": {"type": "string", "description": "Effect of the line"},
+			"before": {"type": "integer", "description": "ID of the line to insert it before. At the end by default"},
+			"after": {"type": "integer", "description": "ID of the line to insert it after"},
+			)" EXPECTED_REVISION R"(
+		})",
+		{"shapes"}));
+
 	tools.push_back(AppTool(Destructive, "open_file",
 		"Open a subtitle, video, audio, timecodes or keyframes file in the window, in place of the current one of this kind. "
 		"The result is that of get_status. A long video may take minutes to index the first time.",
@@ -632,6 +718,16 @@ std::optional<std::vector<int>> GetArgument(json::Object const& arguments, std::
 	std::vector<int> values;
 	for (auto const& element : static_cast<json::Array const&>(*value))
 		values.push_back(ToInt(element));
+	return values;
+}
+
+template<>
+std::optional<std::vector<double>> GetArgument(json::Object const& arguments, std::string_view name) {
+	auto value = json_util::find(arguments, name);
+	if (!value) return {};
+	std::vector<double> values;
+	for (auto const& element : static_cast<json::Array const&>(*value))
+		values.push_back(ToDouble(element));
 	return values;
 }
 

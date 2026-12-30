@@ -49,6 +49,7 @@ ToolMap const& Functions() {
 	static const auto functions = [] {
 		ToolMap tools;
 		AddAudioTools(tools);
+		AddDrawTools(tools);
 		AddEditTools(tools);
 		AddFileTools(tools);
 		AddReadTools(tools);

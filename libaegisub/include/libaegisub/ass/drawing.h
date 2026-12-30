@@ -59,6 +59,11 @@ public:
 
 	bool Empty() const { return commands.empty(); }
 
+	/// Is this a single rectangle whose sides are horizontal and vertical?
+	bool IsRectangle() const;
+
+	void Append(Drawing other) { commands.insert(commands.end(), other.commands.begin(), other.commands.end()); }
+
 	void MoveTo(Point p) { Add('m', {p}); }
 	void LineTo(Point p) { Add('l', {p}); }
 	/// Add a cubic Bezier curve

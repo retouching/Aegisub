@@ -65,7 +65,7 @@ json::Object ListTools();
 std::optional<std::string> CheckArguments(json::Object const& schema, json::Object const& arguments);
 
 /// Get an argument of a tool whose arguments have been checked
-/// @tparam T bool, int, double, std::string, std::vector<int> or std::vector<std::string>
+/// @tparam T bool, int, double, std::string, or a std::vector of int, double or std::string
 /// @return Nothing if the argument is missing
 template<typename T>
 std::optional<T> GetArgument(json::Object const& arguments, std::string_view name);

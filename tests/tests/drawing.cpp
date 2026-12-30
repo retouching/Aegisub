@@ -45,6 +45,13 @@ TEST(lagi_drawing, rectangle) {
 	Drawing drawing;
 	drawing.AddRectangle(10, 20, 30, 40);
 	EXPECT_EQ("m 10 20 l 40 20 40 60 10 60", drawing.ToString());
+	EXPECT_TRUE(drawing.IsRectangle());
+	EXPECT_TRUE(Drawing("m 0 0 l 0 5 6 5 6 0 0 0").IsRectangle());
+	EXPECT_FALSE(Drawing("m 0 0 l 0 5 6 5 6 1").IsRectangle());
+	EXPECT_FALSE(Drawing("m 0 0 l 0 5 6 5").IsRectangle());
+	drawing.Append(drawing);
+	EXPECT_EQ("m 10 20 l 40 20 40 60 10 60 m 10 20 l 40 20 40 60 10 60", drawing.ToString());
+	EXPECT_FALSE(drawing.IsRectangle());
 
 	Drawing rounded;
 	rounded.AddRectangle(0, 0, 100, 50, 10);

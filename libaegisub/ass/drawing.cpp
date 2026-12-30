@@ -67,6 +67,17 @@ Drawing::Drawing(std::string_view text) {
 	std::erase_if(commands, [](Command const& command) { return command.points.empty() && command.type != 'c'; });
 }
 
+bool Drawing::IsRectangle() const {
+	if (commands.size() != 2 || commands[0].type != 'm' || commands[0].points.size() != 1 || commands[1].type != 'l')
+		return false;
+	auto const& p = commands[1].points;
+	auto first = commands[0].points[0];
+	// It may come back to the first point explicitly
+	if (p.size() != 3 && !(p.size() == 4 && p[3] == first)) return false;
+	return (first.y == p[0].y && p[0].x == p[1].x && p[1].y == p[2].y && p[2].x == first.x)
+		|| (first.x == p[0].x && p[0].y == p[1].y && p[1].x == p[2].x && p[2].y == first.y);
+}
+
 void Drawing::AddRectangle(double x, double y, double width, double height, double radius) {
 	radius = std::min({radius, width / 2, height / 2});
 	double right = x + width, bottom = y + height;
