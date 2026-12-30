@@ -197,7 +197,7 @@ class Follower {
 			}
 			else if (auto plain = dynamic_cast<AssDialogueBlockPlain *>(block.get())) {
 				for (size_t i = 0; (i = plain->text.find("\\N", i)) != std::string::npos; i += 2) ++rows;
-				double text_width, text_height, descent, leading;
+				double text_width = 0, text_height = 0, descent = 0, leading = 0;
 				if (height == 0 && !plain->text.empty() && Automation4::CalculateTextExtents(&measured, "M", text_width, text_height, descent, leading))
 					height = text_height;
 			}
