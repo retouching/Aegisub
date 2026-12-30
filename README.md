@@ -1,6 +1,6 @@
 # Aegisub Sakiko Edition
 
-This is a custom edition of Aegisub.
+This is a custom edition of Aegisub. It lets AI assistants such as Claude and GPT work in the open window: see the video, follow signs, draw, and use everything else in Aegisub. See [Using Aegisub with an AI assistant](docs/mcp.md).
 
 For the official binaries and general information [see the homepage](http://aegisub.org).
 
