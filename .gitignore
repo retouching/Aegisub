@@ -2,6 +2,8 @@
 build*/
 /subprojects/*
 !/subprojects/*.wrap
+# Written by meson for the subprojects of others
+/subprojects/checkasm.wrap
 !/subprojects/packagefiles
 !/subprojects/csri
 !/subprojects/iconv
