@@ -24,6 +24,7 @@
 #include <libaegisub/cajun/writer.h>
 #include <libaegisub/cajun/elements.h>
 #include <libaegisub/cajun/visitor.h>
+#include <libaegisub/json.h>
 
 #include <limits>
 #include <sstream>
@@ -327,6 +328,25 @@ TEST(lagi_cajun, lone_surrogates_become_replacement_characters) {
 TEST(lagi_cajun, malformed_unicode_escapes_are_rejected) {
 	for (auto str : {R"("\u")", R"("\u12")", R"("\u12g4")", R"("\u-123")", R"("\u123)", R"("\ud83d\u12")"})
 		EXPECT_THROW(read_string(str), json::Exception) << str;
+}
+
+TEST(lagi_cajun, get_is_strict) {
+	using agi::json_util::get;
+	auto root = agi::json_util::from_string(R"({"i":1,"n":null})");
+	json::Object& obj = root;
+	EXPECT_EQ(1, get<json::Integer>(obj, "i"));
+	EXPECT_THROW(get<json::String>(obj, "i"), json::Exception);
+	EXPECT_THROW(get<json::Integer>(obj, "n"), json::Exception);
+	EXPECT_THROW(get<json::Integer>(obj, "missing"), json::Exception);
+	EXPECT_EQ(2u, obj.size());
+}
+
+TEST(lagi_cajun, nesting_is_limited) {
+	auto nested = [](int depth) { return std::string(depth, '[') + std::string(depth, ']'); };
+	json::UnknownElement ele;
+	std::istringstream fine(nested(200)), deep(nested(100000));
+	EXPECT_NO_THROW(json::Reader::Read(ele, fine));
+	EXPECT_THROW(json::Reader::Read(ele, deep), json::Exception);
 }
 
 TEST(lagi_cajun, line_is_compact) {

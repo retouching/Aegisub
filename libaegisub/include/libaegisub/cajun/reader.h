@@ -77,6 +77,9 @@ private:
 
 	class InputStream;
 	class TokenStream;
+
+	/// Number of arrays and objects being parsed
+	int m_nDepth = 0;
 	typedef std::vector<Token> Tokens;
 
 	// scanning istream into token sequence

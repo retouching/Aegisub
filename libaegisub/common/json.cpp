@@ -15,6 +15,7 @@
 #include "libaegisub/json.h"
 
 #include "libaegisub/cajun/reader.h"
+#include "libaegisub/cajun/visitor.h"
 #include "libaegisub/fs.h"
 #include "libaegisub/io.h"
 #include "libaegisub/log.h"
@@ -53,6 +54,38 @@ json::UnknownElement file(agi::fs::path const& file, std::string_view default_co
 	}
 	boost::interprocess::ibufferstream stream(default_config.data(), default_config.size());
 	return parse(stream);
+}
+
+json::UnknownElement from_string(std::string_view str) {
+	boost::interprocess::ibufferstream stream(str.data(), str.size());
+	json::UnknownElement root;
+	json::Reader::Read(root, stream);
+	return root;
+}
+
+Type type_of(json::UnknownElement const& element) {
+	struct TypeVisitor final : json::ConstVisitor {
+		Type type = Type::Null;
+		void Visit(json::Array const&) override { type = Type::Array; }
+		void Visit(json::Object const&) override { type = Type::Object; }
+		void Visit(int64_t) override { type = Type::Integer; }
+		void Visit(double) override { type = Type::Double; }
+		void Visit(json::String const&) override { type = Type::String; }
+		void Visit(bool) override { type = Type::Boolean; }
+		void Visit(json::Null const&) override { type = Type::Null; }
+	} visitor;
+	element.Accept(visitor);
+	return visitor.type;
+}
+
+json::UnknownElement const* find(json::Object const& object, std::string_view name) {
+	auto it = object.find(name);
+	return it == object.end() ? nullptr : &it->second;
+}
+
+json::String const* find_string(json::Object const& object, std::string_view name) {
+	auto element = find(object, name);
+	return element && type_of(*element) == Type::String ? &static_cast<json::String const&>(*element) : nullptr;
 }
 
 }

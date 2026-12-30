@@ -292,6 +292,16 @@ UnknownElement Reader::Parse(Reader::TokenStream& tokenStream) {
 		throw ParseException("Unexpected end of token stream", Location(), Location()); // nowhere to point to
 
 	Token const& token = tokenStream.Peek();
+
+	// Parsing recurses, so deeply nested input would overflow the stack
+	struct Nesting {
+		int& depth;
+		Nesting(int& depth) : depth(depth) { ++depth; }
+		~Nesting() { --depth; }
+	} nesting(m_nDepth);
+	if (m_nDepth > 256)
+		throw ParseException("Too many nested arrays and objects", token.locBegin, token.locEnd);
+
 	switch (token.nType) {
 		case Token::TOKEN_OBJECT_BEGIN: return ParseObject(tokenStream);
 		case Token::TOKEN_ARRAY_BEGIN:  return ParseArray(tokenStream);

@@ -15,7 +15,11 @@
 #pragma once
 
 #include <libaegisub/cajun/elements.h>
+#include <libaegisub/cajun/writer.h>
 #include <libaegisub/fs.h>
+
+#include <sstream>
+#include <utility>
 
 namespace agi::json_util {
 
@@ -29,5 +33,50 @@ json::UnknownElement parse(std::istream &stream);
 /// @param default_config Default config file to load in case of nonexistent file
 /// @return json::UnknownElement
 json::UnknownElement file(agi::fs::path const& file, std::string_view default_config);
+
+/// Parse a string. Unlike parse(), this doesn't log errors.
+/// @throws json::Exception
+json::UnknownElement from_string(std::string_view str);
+
+/// Serialize a value on a single line, see JsonWriter::WriteLine
+template<typename T>
+std::string to_line(T const& value) {
+	std::ostringstream stream;
+	JsonWriter::WriteLine(value, stream);
+	return stream.str();
+}
+
+enum class Type {
+	Array,
+	Object,
+	Integer,
+	Double,
+	String,
+	Boolean,
+	Null
+};
+
+Type type_of(json::UnknownElement const& element);
+
+/// Get a member of an object
+/// @return nullptr if there is no such member
+json::UnknownElement const* find(json::Object const& object, std::string_view name);
+
+/// Get a string member of an object
+/// @return nullptr if there is no such member or it isn't a string
+json::String const* find_string(json::Object const& object, std::string_view name);
+
+/// Get a member of an object which must be there and have the right type.
+/// The index and cast operators of non-const objects instead add missing
+/// members, and replace null ones.
+/// @throws json::Exception
+template<typename T>
+T& get(json::Object& object, std::string_view name) {
+	auto it = object.find(name);
+	if (it == object.end())
+		throw json::Exception("Missing member: " + std::string(name));
+	static_cast<void>(static_cast<T const&>(std::as_const(it->second)));
+	return static_cast<T&>(it->second);
+}
 
 }
