@@ -623,6 +623,51 @@ def test_draw(env):
     assert near(bounds(shape, 15), [0, 100, 100, 140]), bounds(shape, 15)
 
 
+class Screen:
+    """The screen and mouse of the virtual display, on Linux"""
+
+    class Image(ctypes.Structure):
+        _fields_ = [(name, ctypes.c_int) for name in ("width", "height", "xoffset", "format")] + [("data", ctypes.c_void_p)] + [
+            (name, ctypes.c_int) for name in ("byte_order", "bitmap_unit", "bitmap_bit_order", "bitmap_pad", "depth", "bytes_per_line", "bits_per_pixel")]
+
+    def __init__(self, env):
+        self.x11 = ctypes.CDLL("libX11.so.6")
+        self.test = ctypes.CDLL("libXtst.so.6")
+        self.x11.XOpenDisplay.restype = ctypes.c_void_p
+        self.x11.XDefaultRootWindow.restype = ctypes.c_ulong
+        self.x11.XGetImage.restype = ctypes.POINTER(self.Image)
+        self.display = ctypes.c_void_p(self.x11.XOpenDisplay(env.env["DISPLAY"].encode()))
+
+    def find(self, color, size=(640, 512)):
+        """Get the smallest rectangle which contains all pixels of a color, in the top left part of the screen"""
+        root = ctypes.c_ulong(self.x11.XDefaultRootWindow(self.display))
+        image = self.x11.XGetImage(self.display, root, 0, 0, *size, ctypes.c_ulong(0xFFFFFF), 2).contents
+        assert image.bits_per_pixel == 32
+        data = ctypes.string_at(image.data, image.bytes_per_line * image.height)
+        pixel = bytes(reversed(color))
+        found = [(i // 4 % (image.bytes_per_line // 4), i // image.bytes_per_line)
+                 for i in range(0, len(data), 4) if data[i:i + 3] == pixel]
+        if found:
+            return tuple(function(p[axis] for p in found) for function in (min, max) for axis in (0, 1))
+
+    def move(self, x, y):
+        self.test.XTestFakeMotionEvent(self.display, -1, round(x), round(y), 0)
+        self.x11.XFlush(self.display)
+        time.sleep(.05)
+
+    def button(self, down):
+        self.test.XTestFakeButtonEvent(self.display, 1, down, 0)
+        self.x11.XFlush(self.display)
+        time.sleep(.05)
+
+    def drag(self, start, end):
+        self.move(*start)
+        self.button(True)
+        self.move((start[0] + end[0]) / 2, (start[1] + end[1]) / 2)
+        self.move(*end)
+        self.button(False)
+
+
 class SignVideo:
     """Aegisub with the video of a board, which was tracked"""
 
@@ -764,6 +809,71 @@ def test_track(env):
     assert "either" in fails(call, "track_region", frame=0, first_frame=0, last_frame=3)
     assert "line_id" in fails(call, "track_region", region={"x": 70, "y": 0, "width": 40, "height": 40}, frame=0)
     assert "isn't within" in fails(call, "track_points", points=[100, 100], frame=9, first_frame=0, last_frame=3)
+
+
+def test_show_track(env):
+    video = SignVideo(env, lambda frame: similarity(1, 0, 80 + 3 * frame, 60 + frame), 25, 0, "perspective")
+    call, id = video.call, video.track["id"]
+    def outline(frame):
+        points = call("get_track", id=id, from_frame=frame, to_frame=frame)["frames"][0]["outline"]
+        return list(zip(points[::2], points[1::2]))
+    def near(found, expected, tolerance):
+        return all(math.dist(a, b) < tolerance for a, b in zip(found, expected))
+
+    assert call("show_track", id=id)["window_frame"] == 0
+    assert "No track" in call.text("show_track", id=id, show=False)
+    call("show_track", id=id)
+    if sys.platform == "linux":
+        screen = Screen(env)
+        green = 0, 255, 80
+        wait_until(lambda: screen.find(green))
+        call.text("seek_video", frame=10)
+        time.sleep(.5)
+        left, top, right, bottom = screen.find(green)
+        before = outline(10)
+        zoom = (right - left) / (before[1][0] - before[0][0])
+        assert abs((bottom - top) / (before[2][1] - before[1][1]) - zoom) < .02, (left, top, right, bottom)
+
+        # Only one corner moves
+        screen.drag((right - 1, bottom - 1), (right + 9, bottom + 5))
+        wait_until(lambda: call("get_track", id=id, count=0).get("corrected_in_frames") == "10")
+        found = outline(10)
+        corner = before[2][0] + 10 / zoom, before[2][1] + 6 / zoom
+        assert near(found, [before[0], before[1], corner, before[3]], .5), (before, found)
+        # All of it
+        center = (left + right) / 2, (top + bottom) / 2
+        screen.drag(center, (center[0] - 12, center[1] + 8))
+        moved = [(x - 12 / zoom, y + 8 / zoom) for x, y in found]
+        wait_until(lambda: near(outline(10), moved, .5))
+        # Nothing, and then the other lines aren't deselected either
+        screen.drag((right + 30, bottom + 30), (right + 40, bottom + 30))
+        assert near(outline(10), moved, .5)
+        # Back where it was, which is then followed in the other frames
+        call("correct_track", id=id, frame=10, points=[value for point in before for value in point])
+
+    # Correct it while it is followed
+    other = env.connect()
+    points = [value for point in video.at(0, (3, 3), (117, 3), (117, 57), (3, 57)) for value in point]
+    with concurrent.futures.ThreadPoolExecutor(1) as executor:
+        running = executor.submit(call, "track_region", points=points, model="similarity", frame=0, first_frame=0, last_frame=24)
+        wait_until(lambda: len(other("list_tracks")["tracks"]) == 2)
+        id = other("list_tracks")["tracks"][1]["id"]
+        for frame in 20, 10, 0:
+            points = [value for point in video.at(frame, (3, 3), (117, 3), (117, 57), (3, 57)) for value in point]
+            other("correct_track", id=id, frame=frame, points=points)
+        running.result()
+    result = call("get_track", id=id, count=100)
+    assert result["state"] == "done" and result["corrected_in_frames"] == "10, 20", result
+    assert [entry["frame"] for entry in result["frames"]] == list(range(25)), result
+    for entry in result["frames"]:
+        assert math.dist((entry["x"], entry["y"]), video.at(entry["frame"], (60, 30))[0]) < .1, entry
+
+    # The one which is shown goes away
+    call("show_track", id=id)
+    call.text("delete_track", id=id)
+    call.text("delete_track", id=video.track["id"])
+    call.text("seek_video", frame=3)
+    assert "no track" in fails(call, "show_track", id=id)
 
 
 def test_track_perspective(env):

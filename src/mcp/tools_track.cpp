@@ -22,6 +22,7 @@
 #include "request.h"
 
 #include "../async_video_provider.h"
+#include "../command/command.h"
 #include "../compat.h"
 #include "../include/aegisub/context.h"
 #include "../line_follower.h"
@@ -29,7 +30,9 @@
 #include "../subs_controller.h"
 #include "../track_controller.h"
 #include "../video_controller.h"
+#include "../video_display.h"
 #include "../video_frame.h"
+#include "../visual_tool_track.h"
 
 #include <libaegisub/ass/drawing.h>
 #include <libaegisub/format.h>
@@ -614,6 +617,28 @@ void CorrectTrack(std::shared_ptr<Request> const& request) {
 	FinishWhenDone(request, object.id, [](Object const& object) { return Summary(object); });
 }
 
+json::Object ShowTrack(Request& request) {
+	auto c = request.c;
+	auto controller = c->trackController.get();
+	bool active = c->videoDisplay->ToolIsType(typeid(VisualToolTrack));
+	if (!request.Get<bool>("show").value_or(true)) {
+		if (active) cmd::call("video/tool/cross", c);
+		return agi::mcp::TextResult("No track is shown.");
+	}
+
+	auto& object = FindTrack(request);
+	CheckVideo(c, object);
+	controller->Show(object.id);
+	if (!active) cmd::call("video/tool/track", c);
+
+	auto result = Summary(object);
+	int frame = c->videoController->GetFrameN();
+	result["window_frame"] = frame;
+	if (frame < object.settings.first_frame || frame > object.settings.last_frame)
+		result["note"] = "The window is at a frame where this isn't. Go to one of its frames with seek_video for the user to see it.";
+	return JsonResult(result);
+}
+
 json::Object SmoothTrack(Request& request) {
 	auto& object = FindTrack(request);
 	request.c->trackController->SetSmoothing(object.id, *request.Get<double>("frames"));
@@ -771,6 +796,7 @@ void AddTrackTools(ToolMap& tools) {
 	tools["list_tracks"] = Immediate(ListTracks);
 	tools["get_track"] = GetTrack;
 	tools["view_track"] = ViewTrack;
+	tools["show_track"] = Immediate(ShowTrack);
 	tools["correct_track"] = CorrectTrack;
 	tools["smooth_track"] = Immediate(SmoothTrack);
 	tools["apply_track"] = Immediate(ApplyTrack);

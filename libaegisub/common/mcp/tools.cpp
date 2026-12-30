@@ -530,7 +530,7 @@ std::vector<Tool> MakeTools() {
 		{"points"}));
 
 	tools.push_back(AppTool(ReadOnly, "list_tracks",
-		"List what was tracked, by the user or by you, and how it went.", "{}"));
+		"List what was tracked and how it went.", "{}"));
 
 	tools.push_back(AppTool(ReadOnly, "get_track",
 		"Get where something tracked is in each frame. Waits until it is done. x and y are those of its center, scale is 1 "
@@ -555,6 +555,16 @@ std::vector<Tool> MakeTools() {
 			"show": {"type": "string", "enum": ["video", "all"], "description": "Also show the subtitles with all, to check a line which follows it. Only the video by default"},
 			"outline": {"type": "boolean", "description": "Draw the outline. It is by default"},
 			"max_size": {"type": "integer", "minimum": 256, "maximum": 2048, "description": "Width of the image in pixels, 1568 by default"}
+		})",
+		{"id"}));
+
+	tools.push_back(AppTool(ReadOnly, "show_track",
+		"Show something tracked in Aegisub's window, for the user: its outline and its path, with the same colors as view_track, "
+		"which move along with the video. It can be shown while it is still being tracked. The user can then drag it with the mouse "
+		"where it is wrong, which does the same as correct_track. get_track tells which frames were corrected.",
+		R"({
+			"id": {"type": "integer", "description": "ID of the track"},
+			"show": {"type": "boolean", "description": "Show it, which is the default, or go back to the standard tool of the video"}
 		})",
 		{"id"}));
 
