@@ -35,6 +35,7 @@
 #include "help_button.h"
 #include "include/aegisub/context.h"
 #include "libresrc/libresrc.h"
+#include "line_timing.h"
 #include "options.h"
 #include "project.h"
 #include "selection_controller.h"
@@ -99,8 +100,8 @@ struct DialogTimingProcessor {
 	/// Process the file
 	void Process();
 
-	/// Get a list of dialogue lines in the file sorted by start time
-	std::vector<AssDialogue*> SortDialogues();
+	/// Get the dialogue lines to process, or none if they can't be
+	std::vector<AssDialogue*> GetLines();
 
 	DialogTimingProcessor(agi::Context *c);
 };
@@ -327,123 +328,61 @@ void DialogTimingProcessor::OnApply(wxCommandEvent &) {
 	d.EndModal(0);
 }
 
-std::vector<AssDialogue*> DialogTimingProcessor::SortDialogues() {
+std::vector<AssDialogue*> DialogTimingProcessor::GetLines() {
 	std::set<boost::flyweight<std::string>> styles;
 	for (size_t i = 0; i < StyleList->GetCount(); ++i) {
 		if (StyleList->IsChecked(i))
 			styles.insert(boost::flyweight<std::string>(from_wx(StyleList->GetString(i))));
 	}
 
-	std::vector<AssDialogue*> sorted;
+	std::vector<AssDialogue*> lines;
 
 	auto valid_line = [&](const AssDialogue *d) { return !d->Comment && styles.count(d->Style); };
 	if (onlySelection->IsChecked())
 		boost::copy(c->selectionController->GetSelectedSet() | filtered(valid_line),
-		    back_inserter(sorted));
+		    back_inserter(lines));
 	else {
-		sorted.reserve(c->ass->Events.size());
-		boost::push_back(sorted, c->ass->Events | agi::address_of | filtered(valid_line));
+		lines.reserve(c->ass->Events.size());
+		boost::push_back(lines, c->ass->Events | agi::address_of | filtered(valid_line));
 	}
 
 	// Check if rows are valid
-	for (auto diag : sorted) {
+	for (auto diag : lines) {
 		if (diag->Start > diag->End) {
 			wxMessageBox(
 				fmt_tl("One of the lines in the file (%i) has negative duration. Aborting.", diag->Row),
 				_("Invalid script"),
 				wxOK | wxICON_ERROR | wxCENTER);
-			sorted.clear();
+			lines.clear();
 			break;
 		}
 	}
 
-	boost::sort(sorted, [](const AssDialogue *a, const AssDialogue *b) {
-		return a->Start < b->Start;
-	});
-	return sorted;
-}
-
-static int get_closest_kf(std::vector<int> const& kf, int frame) {
-	const auto pos = boost::upper_bound(kf, frame);
-	// Return last keyframe if this is after the last one
-	if (pos == end(kf)) return kf.back();
-	// *pos is greater than frame, and *(pos - 1) is less than or equal to frame
-	return (pos == begin(kf) || *pos - frame < frame - *(pos - 1)) ? *pos : *(pos - 1);
-}
-
-template<class Iter, class Field>
-static int safe_time(Iter begin, Iter end, AssDialogue *comp, int initial, Field field, int const& (*cmp)(int const&, int const&)) {
-	// Compare to every previous line (yay for O(n^2)!) to see if it's OK to add lead-in
-	for (; begin != end; ++begin) {
-		// If the line doesn't already collide with this line, extend it only
-		// to the edge of the line
-		if (!comp->CollidesWith(*begin))
-			initial = cmp(initial, (*begin)->*field);
-	}
-	return initial;
+	return lines;
 }
 
 void DialogTimingProcessor::Process() {
-	std::vector<AssDialogue*> sorted = SortDialogues();
-	if (sorted.empty()) return;
+	auto lines = GetLines();
+	if (lines.empty()) return;
 
-	// Add lead-in/out
-	if (hasLeadIn->IsChecked() && leadIn) {
-		for (size_t i = 0; i < sorted.size(); ++i)
-			sorted[i]->Start = safe_time(sorted.rend() - i, sorted.rend(),
-				sorted[i], sorted[i]->Start - leadIn,
-				&AssDialogue::End, &std::max<int>);
-	}
-
-	if (hasLeadOut->IsChecked() && leadOut) {
-		for (size_t i = 0; i < sorted.size(); ++i)
-			sorted[i]->End = safe_time(sorted.begin() + i + 1, sorted.end(),
-				sorted[i], sorted[i]->End + leadOut,
-				&AssDialogue::Start, &std::min<int>);
-	}
-
-	// Make adjacent
+	TimingPostprocessor processor;
+	if (hasLeadIn->IsChecked()) processor.lead_in = leadIn;
+	if (hasLeadOut->IsChecked()) processor.lead_out = leadOut;
 	if (adjsEnable->IsChecked()) {
-		double bias = adjacentBias->GetValue() / 100.0;
-
-		for (size_t i = 1; i < sorted.size(); ++i) {
-			AssDialogue *prev = sorted[i - 1];
-			AssDialogue *cur = sorted[i];
-
-			int dist = cur->Start - prev->End;
-			if ((dist < 0 && -dist <= adjOverlap) || (dist > 0 && dist <= adjGap)) {
-				int setPos = prev->End + int(dist * bias);
-				cur->Start = setPos;
-				prev->End = setPos;
-			}
-		}
+		processor.max_gap = adjGap;
+		processor.max_overlap = adjOverlap;
+		processor.bias = adjacentBias->GetValue() / 100.0;
 	}
-
-	// Keyframe snapping
 	if (keysEnable->IsChecked()) {
-		std::vector<int> kf = c->project->Keyframes();
-		auto fps = c->project->Timecodes();
+		processor.keyframes = c->project->Keyframes();
 		if (auto provider = c->project->VideoProvider())
-			kf.push_back(provider->GetFrameCount() - 1);
-
-		for (AssDialogue *cur : sorted) {
-			// Get start/end frames
-			int startF = fps.FrameAtTime(cur->Start, agi::vfr::START);
-			int endF = fps.FrameAtTime(cur->End, agi::vfr::END);
-
-			// Get closest for start
-			int closest = get_closest_kf(kf, startF);
-			int time = fps.TimeAtFrame(closest, agi::vfr::START);
-			if ((closest > startF && time - cur->Start <= beforeStart) || (closest < startF && cur->Start - time <= afterStart))
-				cur->Start = time;
-
-			// Get closest for end
-			closest = get_closest_kf(kf, endF) - 1;
-			time = fps.TimeAtFrame(closest, agi::vfr::END);
-			if ((closest > endF && time - cur->End <= beforeEnd) || (closest < endF && cur->End - time <= afterEnd))
-				cur->End = time;
-		}
+			processor.keyframes.push_back(provider->GetFrameCount() - 1);
+		processor.start_before_keyframe = beforeStart;
+		processor.start_after_keyframe = afterStart;
+		processor.end_before_keyframe = beforeEnd;
+		processor.end_after_keyframe = afterEnd;
 	}
+	processor.Apply(std::move(lines), c->project->Timecodes());
 
 	c->ass->Commit(_("timing processor"), AssFile::COMMIT_DIAG_TIME);
 }

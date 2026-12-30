@@ -22,6 +22,7 @@
 #include "include/aegisub/context.h"
 #include "help_button.h"
 #include "libresrc/libresrc.h"
+#include "line_timing.h"
 #include "options.h"
 #include "project.h"
 #include "selection_controller.h"
@@ -71,7 +72,6 @@ class DialogShiftTimes final : public wxDialog {
 	void SaveHistory(json::Array shifted_blocks);
 	void LoadHistory();
 	void Process(wxCommandEvent&);
-	int Shift(int initial_time, int shift, bool by_time, agi::vfr::Time type);
 
 	void OnClear(wxCommandEvent&);
 	void OnByTime(wxCommandEvent&);
@@ -369,9 +369,6 @@ void DialogShiftTimes::Process(wxCommandEvent &) {
 	bool reverse = shift_backward->GetValue();
 	bool by_time = shift_by_time->GetValue();
 
-	bool start = type != 2;
-	bool end = type != 1;
-
 	auto const& sel = context->selectionController->GetSelectedSet();
 
 	long shift;
@@ -387,6 +384,8 @@ void DialogShiftTimes::Process(wxCommandEvent &) {
 
 	if (reverse)
 		shift = -shift;
+
+	TimeShift time_shift{static_cast<int>(shift), !by_time, type != 2, type != 1};
 
 	// Track which rows were shifted for the log
 	int block_start = 0;
@@ -407,10 +406,7 @@ void DialogShiftTimes::Process(wxCommandEvent &) {
 		else if (!block_start)
 			block_start = line.Row + 1;
 
-		if (start)
-			line.Start = Shift(line.Start, shift, by_time, agi::vfr::START);
-		if (end)
-			line.End = Shift(line.End, shift, by_time, agi::vfr::END);
+		time_shift.Apply(line, fps);
 	}
 
 	context->ass->Commit(_("shifting"), AssFile::COMMIT_DIAG_TIME);
@@ -424,13 +420,6 @@ void DialogShiftTimes::Process(wxCommandEvent &) {
 
 	SaveHistory(std::move(shifted_blocks));
 	Close();
-}
-
-int DialogShiftTimes::Shift(int initial_time, int shift, bool by_time, agi::vfr::Time type) {
-	if (by_time)
-		return initial_time + shift;
-	else
-		return fps.TimeAtFrame(shift + fps.FrameAtTime(initial_time, type), type);
 }
 }
 
