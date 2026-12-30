@@ -56,13 +56,29 @@ struct SearchReplaceSettings {
 	bool exact_match;
 };
 
+/// Replaces what is searched for in lines
+class LineReplacer {
+	SearchReplaceSettings settings;
+	std::function<MatchState (const AssDialogue*, size_t)> matches;
+
+public:
+	/// @throws boost::regex_error if the regular expression isn't valid
+	explicit LineReplacer(SearchReplaceSettings const& settings);
+
+	/// Is there a match in a line?
+	bool Matches(AssDialogue const& line) const { return matches(&line, 0); }
+
+	/// Replace all matches in a line, without committing it
+	/// @return Number of matches
+	size_t ReplaceAll(AssDialogue& line) const;
+};
+
 class SearchReplaceEngine {
 	agi::Context *context;
 	bool initialized = false;
 	SearchReplaceSettings settings;
 
 	bool FindReplace(bool replace);
-	void Replace(AssDialogue *line, MatchState &ms);
 
 public:
 	bool FindNext() { return FindReplace(false); }

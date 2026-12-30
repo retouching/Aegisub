@@ -149,7 +149,8 @@ SearchReplaceEngine::SearchReplaceEngine(agi::Context *c)
 {
 }
 
-void SearchReplaceEngine::Replace(AssDialogue *diag, MatchState &ms) {
+namespace {
+void ReplaceMatch(SearchReplaceSettings const& settings, AssDialogue *diag, MatchState &ms) {
 	auto& diag_field = diag->*get_dialogue_field(settings.field);
 	auto text = diag_field.get();
 
@@ -161,6 +162,77 @@ void SearchReplaceEngine::Replace(AssDialogue *diag, MatchState &ms) {
 
 	diag_field = text.substr(0, ms.start) + replacement + text.substr(ms.end);
 	ms.end = ms.start + replacement.size();
+}
+
+using regex_iterator = boost::u32regex_iterator<std::string::const_iterator>;
+
+/// Replace all matches of a regular expression outside of the override tags
+/// @return Number of matches
+size_t ReplaceOutsideTags(std::string& text, boost::u32regex const& re, std::string const& replace_with) {
+	agi::util::tagless_find_helper helper;
+	auto const stripped = helper.strip_tags(text, 0);
+
+	std::vector<std::pair<size_t, size_t>> matches;
+	for (regex_iterator it(stripped.begin(), stripped.end(), re), end; it != end; ++it)
+		matches.emplace_back(it->position(), it->position() + it->length());
+
+	// The replacements depend on what is around the matches, so make all of
+	// them at once, with marks to find them
+	auto const replaced = u32regex_replace(stripped, re, "\x01" + replace_with + "\x02");
+	std::vector<std::string> replacements;
+	size_t pos = 0, previous = 0;
+	for (auto [start, end] : matches) {
+		pos += start - previous;
+		auto last = replaced.find('\x02', pos);
+		if (last == replaced.npos) return 0;
+		replacements.push_back(replaced.substr(pos + 1, last - pos - 1));
+		pos = last + 1;
+		previous = end;
+	}
+
+	// Start from the end, so that the positions of the others stay the same
+	for (size_t i = matches.size(); i-- > 0; ) {
+		auto [start, end] = matches[i];
+		helper.map_range(start, end);
+		text.replace(start, end - start, replacements[i]);
+	}
+	return matches.size();
+}
+}
+
+LineReplacer::LineReplacer(SearchReplaceSettings const& settings)
+: settings(settings)
+, matches(SearchReplaceEngine::GetMatcher(settings))
+{
+}
+
+size_t LineReplacer::ReplaceAll(AssDialogue& diag) const {
+	if (settings.find.empty()) return 0;
+
+	size_t count = 0;
+	if (settings.use_regex) {
+		if (MatchState ms = matches(&diag, 0)) {
+			auto& diag_field = diag.*get_dialogue_field(settings.field);
+			auto text = diag_field.get();
+			if (settings.skip_tags)
+				count = ReplaceOutsideTags(text, *ms.re, settings.replace_with);
+			else {
+				count = std::distance(regex_iterator(begin(text), end(text), *ms.re), regex_iterator());
+				text = u32regex_replace(text, *ms.re, settings.replace_with);
+			}
+			diag_field = text;
+		}
+		return count;
+	}
+
+	size_t pos = 0;
+	while (MatchState ms = matches(&diag, pos)) {
+		++count;
+		ReplaceMatch(settings, &diag, ms);
+		pos = ms.end;
+		if (settings.exact_match) break;
+	}
+	return count;
 }
 
 bool SearchReplaceEngine::FindReplace(bool replace) {
@@ -184,7 +256,7 @@ bool SearchReplaceEngine::FindReplace(bool replace) {
 				end = context->textSelectionController->GetSelectionEnd();
 
 			if (end == bad_pos || (pos == replace_ms.start && end == replace_ms.end)) {
-				Replace(line, replace_ms);
+				ReplaceMatch(settings, line, replace_ms);
 				pos = replace_ms.end;
 				context->ass->Commit(_("replace"), AssFile::COMMIT_DIAG_TEXT);
 			}
@@ -240,7 +312,7 @@ bool SearchReplaceEngine::ReplaceAll() {
 
 	size_t count = 0;
 
-	auto matches = GetMatcher(settings);
+	LineReplacer replacer(settings);
 
 	auto const& sel = context->selectionController->GetSelectedSet();
 	bool selection_only = settings.limit_to == SearchReplaceSettings::Limit::SELECTED;
@@ -248,25 +320,7 @@ bool SearchReplaceEngine::ReplaceAll() {
 	for (auto& diag : context->ass->Events) {
 		if (selection_only && !sel.count(&diag)) continue;
 		if (settings.ignore_comments && diag.Comment) continue;
-
-		if (settings.use_regex) {
-			if (MatchState ms = matches(&diag, 0)) {
-				auto& diag_field = diag.*get_dialogue_field(settings.field);
-				std::string const& text = diag_field.get();
-				count += std::distance(
-					boost::u32regex_iterator<std::string::const_iterator>(begin(text), end(text), *ms.re),
-					boost::u32regex_iterator<std::string::const_iterator>());
-				diag_field = u32regex_replace(text, *ms.re, settings.replace_with);
-			}
-			continue;
-		}
-
-		size_t pos = 0;
-		while (MatchState ms = matches(&diag, pos)) {
-			++count;
-			Replace(&diag, ms);
-			pos = ms.end;
-		}
+		count += replacer.ReplaceAll(diag);
 	}
 
 	if (count > 0) {
