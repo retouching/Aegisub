@@ -353,9 +353,9 @@ check_deps = [
 
 if host_machine.system() == 'linux'
     if cc.get_define('__WXGTK3__', dependencies: wx_defines_dep, prefix: '#include <wx/defs.h>') != ''
-        check_deps += [['libportal-gtk3', [], 'libportal', [], []]]
+        check_deps += [['libportal-gtk3', '>=0.7', 'libportal', [], []]]
     else
-        check_deps += [['libportal', [], 'libportal', [], []]]
+        check_deps += [['libportal', '>=0.7', 'libportal', [], []]]
     endif
 endif
 

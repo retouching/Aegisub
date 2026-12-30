@@ -23,6 +23,8 @@
 #ifdef WITH_LIBPORTAL
 #include "xdg_desktop_portal_utils.h"
 
+#include <libaegisub/log.h>
+
 #ifdef __WXGTK3__
 #include <libportal-gtk3/portal-gtk3.h>
 #endif
@@ -41,12 +43,17 @@ namespace agi::xdp_utils {
 	}
 
 	void Initialize() {
-		portal = xdp_portal_new();
+		// Unlike xdp_portal_new, this doesn't abort when there is no session bus
+		GError *error = nullptr;
+		portal = xdp_portal_initable_new(&error);
+		if (error) {
+			LOG_W("xdp/init") << "XDG Desktop Portal isn't available: " << error->message;
+			g_error_free(error);
+		}
 	}
 
 	void Cleanup() {
-		g_object_unref(portal);
-		portal = nullptr;
+		g_clear_object(&portal);
 	}
 }
 

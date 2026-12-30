@@ -30,6 +30,7 @@
 #include <memory>
 
 namespace agi::xdp_utils {
+	/// Null if there is no session bus to talk to the portal
 	extern XdpPortal *portal;
 	std::unique_ptr<XdpParent, decltype(&xdp_parent_free)> GetXdpParent(wxWindow *window);
 	void Initialize();

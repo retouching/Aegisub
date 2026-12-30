@@ -79,14 +79,15 @@ enum class PickerDirection {
 
 static const int spectrum_horz_vert_arrow_size = 4;
 
+// Whether to pick colors with the portal of the desktop, rather than from a
+// screenshot. This could be made configurable.
+static bool use_os_eyedropper() {
 #ifdef WITH_LIBPORTAL
-// this could be made configurable
-static constexpr bool enable_os_eyedropper = true;
-static constexpr bool enable_screenshot_eyedropper = false;
+	return agi::xdp_utils::portal != nullptr;
 #else
-static constexpr bool enable_os_eyedropper = false;
-static constexpr bool enable_screenshot_eyedropper = true;
+	return false;
 #endif
+}
 
 wxDEFINE_EVENT(EVT_SPECTRUM_CHANGE, wxCommandEvent);
 
@@ -576,10 +577,10 @@ DialogColorPicker::DialogColorPicker(wxWindow *parent, agi::Color initial_color,
 	recent_box = new ColorPickerRecent(this, 8, 4, 16);
 
 	eyedropper_bitmap = GETBUNDLE(eyedropper_tool, 24);
-	if (enable_os_eyedropper) {
+	if (use_os_eyedropper()) {
 		os_screen_dropper_button = new wxBitmapButton(this, wxID_ANY, eyedropper_bitmap, wxDefaultPosition, wxDefaultSize, wxBORDER_DEFAULT);
 	}
-	if (enable_screenshot_eyedropper) {
+	else {
 		screenshot_screen_dropper_icon = new wxStaticBitmap(this, -1, eyedropper_bitmap, wxDefaultPosition, wxDefaultSize, wxRAISED_BORDER);
 		screenshot_screen_dropper = new ColorPickerScreenDropper(this, 7, 7, 8);
 	}
