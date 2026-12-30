@@ -136,7 +136,9 @@ int prompt_choice_dialog(const wxString& message, const wxString& caption, const
 	d.Bind(wxEVT_BUTTON, [&](wxCommandEvent&) { d.EndModal(-1); }, wxID_CANCEL);
 	d.Bind(wxEVT_BUTTON, [&](wxCommandEvent&) { HelpButton::OpenPage("Resolution and Matrix"); }, wxID_HELP);
 
-	return d.ShowModal();
+	// It is also this when the dialog is closed without being shown
+	int ret = d.ShowModal();
+	return ret == wxID_CANCEL ? -1 : ret;
 }
 
 
