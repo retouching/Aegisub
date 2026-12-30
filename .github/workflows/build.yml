@@ -38,7 +38,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           pip install meson
-          choco install --no-progress ninja innosetup
+          # Without nasm, libass renders without its assembly functions
+          choco install --no-progress ninja innosetup nasm
+          "$env:ProgramFiles\NASM" >> $env:GITHUB_PATH
 
           # msgfmt, to compile the translations
           gh release download --repo mlocati/gettext-iconv-windows --pattern 'gettext*-static-64.zip' --output "$env:RUNNER_TEMP\gettext.zip"
@@ -65,7 +67,6 @@ jobs:
           -Ddefault_library=static
           -Denable_update_checker=false
           --force-fallback-for=zlib,harfbuzz,freetype2,fribidi
-          -Dfallback_nasm=true
           -Dfreetype2:harfbuzz=disabled
           -Dharfbuzz:freetype=disabled
           -Dharfbuzz:cairo=disabled
