@@ -63,8 +63,9 @@ The outline is green all along, since nothing is measured. Drag it in the frames
 The assistant can draw around what passes in front of the sign, such as a head or a post, and hide the translation there. This also works when the sign itself doesn't move.
 
 - "The boy walks past the poster. Have the text go behind him."
+- "His hand moves in jumps. Hold each outline until the next drawing."
 
-It draws the outline every few frames, and more often where the shape changes. Ask it to look at the edges, and to draw again the frames where the text covers something or is cut too early. A line can only have one clip, so this takes the place of the one it had.
+It draws the outline every few frames, and more often where the shape changes. Animated characters often keep the same drawing for two or three frames. The assistant can hold an outline as long, so that the edge stays on the drawing instead of sliding from one to the next. Ask it to look at the edges, and to draw again the frames where the text covers something or is cut too early. A line can only have one clip, so this takes the place of the one it had.
 
 ## What it does to your lines
 

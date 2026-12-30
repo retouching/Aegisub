@@ -987,6 +987,25 @@ def test_place_track(env):
     assert call("apply_track", ids=[line], inside=[passing["id"]])["lines"][0]["copies"] <= 13
     assert [is_green(10, x, 150) for x in (295, 305, 335, 345)] == [False, True, True, False] and not is_green(0, 320, 150)
 
+    # Drawings which stay for a few frames, and don't have as many points
+    held = call("place_track", hold=True, last_frame=15, positions=[
+        {"frame": 5, "points": [150, 90, 250, 90, 250, 210, 150, 210]},
+        {"frame": 8, "points": [250, 90, 350, 90, 350, 210, 300, 230, 250, 210]},
+        {"frame": 11, "points": [350, 90, 450, 90, 400, 400]}])
+    assert held["hold"] and held["kind"] == "points" and held["first_frame"] == 5 and held["last_frame"] == 15, held
+    # A line for each drawing, and one before and after them
+    assert call("apply_track", ids=[line], behind=[held["id"]])["lines"][0]["copies"] == 5
+    for frame, hidden in ((4, None), (5, 200), (7, 200), (8, 300), (10, 300), (11, 400), (15, 400), (16, None)):
+        assert [x for x in (200, 300, 400) if not is_green(frame, x, 150)] == ([hidden] if hidden else []), frame
+    call("correct_track", id=held["id"], frame=13, points=[150, 90, 250, 90, 200, 400])
+    call("apply_track", ids=[line], behind=[held["id"]])
+    assert is_green(12, 200, 150) and not is_green(13, 200, 150) and not is_green(14, 200, 150)
+    still = call("place_track", hold=True, last_frame=15, positions=[{"frame": 5, "points": [150, 90, 250, 90, 200, 400]}])
+    assert still["first_frame"] == 5 and still["last_frame"] == 15, still
+    assert "at least two" in fails(call, "place_track", positions=[{"frame": 5, "points": [5, 5]}])
+    assert "Without hold" in fails(call, "place_track", last_frame=9, positions=[{"frame": frame, "points": [5, 5]} for frame in (0, 5)])
+    assert "after last_frame" in fails(call, "place_track", hold=True, last_frame=3, positions=[{"frame": frame, "points": [5, 5]} for frame in (0, 5)])
+
     assert "either" in fails(call, "apply_track", ids=[line], inside=[other], behind=[other])
     assert "behind or inside" in fails(call, "apply_track", ids=[line])
     point = call("place_track", positions=[{"frame": 0, "points": [5, 5]}, {"frame": 9, "points": [50, 5]}])["id"]

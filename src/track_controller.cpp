@@ -242,6 +242,7 @@ TrackController::Object& TrackController::Create(Settings settings) {
 	for (auto& track : object.tracks) {
 		track.anchors[set.reference] = {};
 		track.by_hand = set.by_hand;
+		track.hold = set.hold;
 	}
 	return objects[object.id] = std::move(object);
 }

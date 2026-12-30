@@ -152,6 +152,7 @@ json::Object Summary(Object const& object, std::vector<Positions> const& all) {
 		std::vector<int> given;
 		for (auto const& [frame, anchor] : anchors) given.push_back(frame);
 		ret["by_hand"] = true;
+		if (object.settings.hold) ret["hold"] = true;
 		ret["given_in_frames"] = Ranges(given);
 	}
 	else
@@ -353,21 +354,35 @@ json::Object PlaceTrack(Request& request) {
 	std::map<int, std::vector<Point>> where;
 	TrackController::Settings settings;
 	settings.name = request.Get<std::string>("name").value_or("");
+	settings.hold = request.Get<bool>("hold").value_or(false);
+	size_t count = 0;
 	for (json::Object const& position : static_cast<json::Array const&>(*agi::json_util::find(request.Arguments(), "positions"))) {
 		int frame = CheckFrame(c, *GetArgument<int>(position, "frame"));
 		auto points = GetPoints(*GetArgument<std::vector<double>>(position, "points"), "points", scale);
 		if (where.empty()) {
 			settings.reference = frame;
-			settings.points = points;
+			count = points.size();
 		}
-		if (points.size() != settings.points.size())
+		if (points.size() != count && (!settings.hold || std::min(points.size(), count) < 3))
 			throw ToolError(agi::format("There are %d points in frame %d, but %d in frame %d. It needs the same ones in each frame.",
-				points.size(), frame, settings.points.size(), settings.reference));
+				points.size(), frame, count, settings.reference));
+		count = std::max(count, points.size());
 		if (!where.emplace(frame, std::move(points)).second)
 			throw ToolError(agi::format("Frame %d is there twice.", frame));
 	}
 	if (where.rbegin()->first - where.begin()->first > 20000)
 		throw ToolError("That is too many frames.");
+	if (auto last = request.Get<int>("last_frame")) {
+		CheckFrame(c, *last);
+		if (!settings.hold) throw ToolError("Without hold, it stops at the last position. Give the one it has in last_frame.");
+		if (*last < where.rbegin()->first) throw ToolError(agi::format("There is a position after last_frame, in frame %d.", where.rbegin()->first));
+		where.try_emplace(*last, where.rbegin()->second);
+	}
+	if (where.size() < 2) throw ToolError("Give at least two positions, or use hold and last_frame for something which doesn't move.");
+	// Each drawing can have its own number of points: the last one is there
+	// several times in the others
+	for (auto& [frame, points] : where) points.resize(count, points.back());
+	settings.points = where.at(settings.reference);
 
 	// The four corners of something flat tell its perspective. Anything else
 	// can change its shape.
@@ -648,6 +663,7 @@ void CorrectTrack(std::shared_ptr<Request> const& request) {
 	std::vector<Transform> transforms;
 	if (auto numbers = request->Get<std::vector<double>>("points")) {
 		auto points = GetPoints(*numbers, "points", scale);
+		if (object.settings.hold && !region && points.size() > 2 && points.size() < given.size()) points.resize(given.size(), points.back());
 		if (points.size() != given.size())
 			throw ToolError(agi::format("This was given with %d points, so that there has to be as many.", given.size()));
 		if (region) {

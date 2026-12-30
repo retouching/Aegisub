@@ -363,6 +363,7 @@ std::map<int, Track::Position> Track::Positions(double smooth) const {
 				quad[corner] = a[corner] + straight * (t * t * (3 - 2 * t)) + start * (t * (1 - t) * (1 - t)) + end * (t * t * (t - 1));
 			}
 			auto transform = Transform::FromQuads(corners, quad).value_or(it->second.transform);
+			if (hold) transform = it->second.transform;
 			positions[first + i] = by_hand ? Position{transform, Source::Given} : Position{transform, Source::Guessed, 0, 0};
 		}
 	}

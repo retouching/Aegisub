@@ -667,13 +667,16 @@ std::vector<Tool> MakeTools() {
 		"Make a track by hand: tell where something is in some frames, as seen with view_frame, and it goes straight from one to "
 		"the next. Nothing is searched for in the video. Use it for what the other tools lose, for a movement of your own, or to "
 		"cut out what passes in front of a sign: draw the outline of a person or an object every few frames, then give this track "
-		"to apply_track in behind. More frames are needed where the speed or the shape changes. Check it with view_track, and "
-		"add or change frames with correct_track.",
+		"to apply_track in behind. More frames are needed where the speed or the shape changes. Animated characters usually keep the "
+		"same drawing for 2 or 3 frames, then jump to the next one: find in which frames it changes, use hold, and give the "
+		"outline of each drawing. Check it with view_track, and add or change frames with correct_track.",
 		R"({
-			"positions": {"type": "array", "minItems": 2, "maxItems": 2000, "description": "Where it is, in at least the first and last frames. Lines to move with it have to be placed on the first one given here", "items": {"type": "object", "properties": {
+			"positions": {"type": "array", "minItems": 1, "maxItems": 2000, "description": "Where it is, in at least the first and last frames. One is enough for something which doesn't move, with hold and last_frame. Lines to move with it have to be placed on the first one given here", "items": {"type": "object", "properties": {
 				"frame": {"type": "integer", "description": "Video frame"},
-				"points": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 400, "description": "x1, y1, x2, y2..., in the script's coordinates, with the same points in the same order in each frame. One point is enough to follow a position, two tell the scale and rotation, and the four corners of something flat its perspective. For an outline, go around it"}
+				"points": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 400, "description": "x1, y1, x2, y2..., in the script's coordinates, with the same points in the same order in each frame, unless hold is used. One point is enough to follow a position, two tell the scale and rotation, and the four corners of something flat its perspective. For an outline, go around it"}
 			}, "required": ["frame", "points"]}},
+			"hold": {"type": "boolean", "description": "Stay at each position until the next one instead of going there gradually. An outline can then have another number of points in each"},
+			"last_frame": {"type": "integer", "description": "With hold, the frame until which it stays at the last position"},
 			"name": {"type": "string", "description": "Name to tell it apart from others"}
 		})",
 		{"positions"}));
@@ -720,7 +723,7 @@ std::vector<Tool> MakeTools() {
 	tools.push_back(AppTool(ReadOnly, "correct_track",
 		"Tell where something tracked really is in a frame, when view_track shows that it is off or it was lost. It is followed "
 		"again from there in both directions, up to the other frames where the position was given. Something placed by hand "
-		"only goes through this position too.",
+		"only goes through this position too, or stays there until the next one with hold.",
 		R"({
 			"id": {"type": "integer", "description": "ID of the track"},
 			"frame": {"type": "integer", "description": "Frame to correct"},

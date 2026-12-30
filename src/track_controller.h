@@ -62,6 +62,8 @@ public:
 		int first_frame = 0, last_frame = 0;
 		/// Only go from one given position to the next, without looking at the video
 		bool by_hand = false;
+		/// With by_hand, stay at each position until the next one
+		bool hold = false;
 		agi::motion::Follower::Options options;
 	};
 
