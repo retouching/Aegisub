@@ -92,13 +92,15 @@ class LibassSubtitlesProvider final : public SubtitlesProvider {
 		if (shared->ready)
 			return shared->renderer;
 
-		auto block = [&] {
+		agi::util::sleep_for(250);
+		if (shared->ready)
+			return shared->renderer;
+
+		auto show_progress = [br = br, shared = shared] {
+			// This includes when the provider has been deleted since
 			if (shared->ready)
 				return;
-			agi::util::sleep_for(250);
-			if (shared->ready)
-				return;
-			br->Run([this](agi::ProgressSink *ps) {
+			br->Run([=](agi::ProgressSink *ps) {
 				ps->SetTitle(from_wx(_("Updating font index")));
 				ps->SetMessage(from_wx(_("This may take several minutes")));
 				ps->SetIndeterminate();
@@ -107,10 +109,26 @@ class LibassSubtitlesProvider final : public SubtitlesProvider {
 			});
 		};
 
-		if (wxThread::IsMain())
-			block();
-		else
-			agi::dispatch::Main().Sync(block);
+		if (wxThread::IsMain()) {
+			show_progress();
+			return shared->renderer;
+		}
+
+		// Don't wait for the main thread, as it may itself be waiting for this
+		// one to produce a frame
+		auto cancelled = std::make_shared<std::atomic<bool>>(false);
+		agi::dispatch::Main().Async([=] {
+			try {
+				show_progress();
+			}
+			catch (agi::UserCancelException const&) {
+				*cancelled = true;
+			}
+		});
+		while (!shared->ready) {
+			if (*cancelled) throw agi::UserCancelException("Cancelled by user");
+			agi::util::sleep_for(50);
+		}
 		return shared->renderer;
 	}
 
