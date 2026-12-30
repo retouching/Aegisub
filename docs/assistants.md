@@ -35,9 +35,11 @@ Any program which starts local MCP servers works. It needs the path of `aegisub-
 
 - "Look at the sign at 3:12 and typeset its translation over it. Match its font size, color and perspective."
 - "The sign moves until the end of the shot. Make line 48 follow it."
+- "Someone walks past the sign. Have the translation go behind them."
 - "Cover the Japanese text on the phone with a shape of the same color, and have it follow the phone."
 - "Find the lines which start before anyone speaks, and fix their times from the audio."
 - "Snap the times to the keyframes, then list the lines which are over 20 characters per second."
+- "Open the English subtitles of this MKV, the ones with the signs."
 - "Check the spelling, but leave the names."
 - "Run the karaoke templater on the opening."
 
@@ -58,7 +60,7 @@ To have text follow a sign, read the [guide to tracking](tracking.md) too.
 | Seeing the video | `view_frame`, `view_contact_sheet`, `get_rendered_bounds`, `pick_colors`, `seek_video` |
 | Audio | `view_audio`, `get_audio_levels`, `play`, `stop` |
 | Typesetting | `get_line_geometry`, `set_tags`, `offset_position`, `set_perspective`, `set_clip`, `draw_shape`, `resample_resolution` |
-| Tracking | `track_region`, `track_points`, `list_tracks`, `get_track`, `view_track`, `show_track`, `correct_track`, `smooth_track`, `apply_track`, `delete_track` |
+| Tracking | `track_region`, `track_points`, `place_track`, `list_tracks`, `get_track`, `view_track`, `show_track`, `correct_track`, `smooth_track`, `apply_track`, `delete_track` |
 | Files | `open_file`, `close_file`, `save_subtitles`, `export_subtitles`, `save_file`, `open_dummy_video` |
 | Everything else | `list_commands`, `run_command`, `list_macros`, `run_macro`, `get_options`, `set_option` |
 

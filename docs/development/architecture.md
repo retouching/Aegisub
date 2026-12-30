@@ -35,6 +35,6 @@ Each window listens on a socket of its own. The sockets are in `/run/user/<uid>/
 
 ## Tracking
 
-`RegionTracker` compares the region in the reference frame with each following frame. `Follower` moves on frame by frame, stops when the region is lost, and guesses its place while it is hidden. `Track` keeps what was found from each anchor, which is a frame where someone said where the region is. Between two anchors, it blends what was found from both sides.
+`RegionTracker` compares the region in the reference frame with each following frame. `Follower` moves on frame by frame, stops when the region is lost, and guesses its place while it is hidden. `Track` keeps what was found from each anchor, which is a frame where someone said where the region is. Between two anchors, it blends what was found from both sides. A track made by hand only has anchors, and goes straight from one to the next.
 
-`line_follower::Follow` turns the motion into copies of a line with override tags. It uses `\move` where this is close enough, and a line per frame otherwise.
+`line_follower::Follow` turns the motion into copies of a line with override tags. It uses `\move` where this is close enough, and a line per frame otherwise. A `Mask` gives each frame an `\iclip`, or a `\clip`, made of the outlines of other tracks.

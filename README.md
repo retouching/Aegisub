@@ -43,7 +43,7 @@ You see each change right away, marked *(AI)* in the undo history, and Ctrl+Z re
 
 Aegisub follows the position, size, rotation and perspective of a part of the picture. In this shot of 216 frames, drawn for this page, the outline stays within 0.3 pixel of the sign.
 
-If the outline goes wrong, drag it where it belongs, and Aegisub follows it again from there. The [guide to tracking](docs/tracking.md) explains which shots work and which ones don't.
+If the outline goes wrong, drag it where it belongs, and Aegisub follows it again from there. What can't be followed can be placed by hand, and the text can go behind someone who walks past the sign. The [guide to tracking](docs/tracking.md) explains which shots work and which ones don't.
 
 ## You decide
 

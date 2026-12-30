@@ -50,6 +50,22 @@ The assistant can do the same when you tell it in which frame it goes wrong. If 
 
 If lines follow it already, ask for them to be made again: they don't change by themselves.
 
+## Placing it by hand
+
+Some shots can't be followed: the surface is plain, the picture is blurred, or a post hides most of the sign. The assistant can then look at a few frames and tell where the sign is in each of them. Aegisub goes straight from one position to the next.
+
+- "It loses the poster behind the post. Place it by hand, every 10 frames."
+
+The outline is green all along, since nothing is measured. Drag it in the frames where it is off. This adds a position, and the others stay.
+
+## Behind what passes in front
+
+The assistant can draw around what passes in front of the sign, such as a head or a post, and hide the translation there. This also works when the sign itself doesn't move.
+
+- "The boy walks past the poster. Have the text go behind him."
+
+It draws the outline every few frames, and more often where the shape changes. Ask it to look at the edges, and to draw again the frames where the text covers something or is cut too early. A line can only have one clip, so this takes the place of the one it had.
+
 ## What it does to your lines
 
 Each line becomes several ones, usually one per frame. The original line stays above them as a comment, so that you can change it and start again. Where a simple `\move` is close enough, there is a single line instead.
