@@ -33,6 +33,16 @@ Newly added code should adhere to the following *rough* guidelines, where feasib
 - The other main guideline is to use Aegisub's existing utility functions (e.g. for file system access, opening or saving files, splitting, joining, or formatting strings, etc.) where feasible.
   When in doubt, try to find some other part of the code that needs to perform the same operation you are trying to implement, and see what functions are used there.
 
+## Continuous integration
+
+`.github/workflows/build.yml` runs on the GitHub mirror for each push to a branch. It builds and tests Aegisub Sakiko Edition, then uploads these artifacts:
+
+- a Windows installer, which replaces an installed Aegisub
+- a portable Windows version, which keeps its own settings
+- an RPM for Fedora 45, `aegisub-sakiko`, which conflicts with the regular `aegisub` package
+
+These builds leave out the update checker, which would offer the official releases.
+
 ## Releasing a new Version
 Follow the following steps to release a new Aegisub version:
 
@@ -40,7 +50,7 @@ Follow the following steps to release a new Aegisub version:
 - Make a release candidate build (including a string/feature freeze) and ping translators with a time interval to update the translations
 - For larger updates: Cut a new version of Aegisub's manual on the website and update the link in `src/help_button.cpp`.
 - Add the new version with its release date to `aegisub.metainfo.xml.in.in`
-- Run `tools/check-release-version.sh vX.Y.Z` to check that the tag, `meson.build`, and the metainfo agree. CI runs the same check and won't sign a tagged build that fails it.
+- Run `tools/check-release-version.sh vX.Y.Z` to check that the tag, `meson.build`, and the metainfo agree.
 - Create and push a new version tag
 - Upload the CI builds to a GitHub release
 - Link the new release on Aegisub's website
@@ -48,6 +58,10 @@ Follow the following steps to release a new Aegisub version:
 - If needed, create a support branch for backports, keeping the master branch free for larger changes
 
 ### macOS release signing
+
+The CI of this edition doesn't build for macOS. The macOS jobs mentioned below
+are those of the upstream `.github/workflows/ci.yml`, last present in commit
+be5c5f670.
 
 Tagged and manually dispatched builds upload an ad-hoc-signed
 `-signing-input.zip`. This is an input to the release process, not a
@@ -139,6 +153,10 @@ the app and every nested Mach-O file are still Developer ID-signed before the
 DMG is created.
 
 ## Intel macOS cross builds
+
+The CI of this edition doesn't build for macOS. The macOS jobs mentioned below
+are those of the upstream `.github/workflows/ci.yml`, last present in commit
+be5c5f670.
 
 The Intel Release CI lane uses an Apple Silicon runner with
 `--cross-file tools/macos-release.ini --cross-file tools/macos-x86_64.ini`.
