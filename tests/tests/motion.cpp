@@ -434,26 +434,29 @@ TEST(lagi_motion, points) {
 		return std::make_pair(sum, worst);
 	};
 
-	Scene scene;
+	Scene scene, covered, bent;
 	scene.motion = Turning;
 	auto turned = [](Point p, int frame) { return Turning(frame)(p); };
-	auto [mean, worst] = follow(scene, turned);
-	EXPECT_LT(mean, .25);
-	EXPECT_LT(worst, 1.5);
+	auto simple = std::async(std::launch::async, [&] { return follow(scene, turned); });
 
 	// Some points are guessed from the others
-	scene.cover = [](int frame) { return agi::ass::Bounds{frame * 5., 0, frame * 5. + 40, Height}; };
-	std::tie(mean, worst) = follow(scene, turned);
-	EXPECT_LT(mean, .5);
-	EXPECT_LT(worst, 3);
+	covered.motion = Turning;
+	covered.cover = [](int frame) { return agi::ass::Bounds{frame * 5., 0, frame * 5. + 40, Height}; };
+	auto guessed = std::async(std::launch::async, [&] { return follow(covered, turned); });
 
-	scene = {};
 	auto wave = [](double y, int frame) { return 6 * (std::sin(y / 18 + frame / 12.) - std::sin(y / 18)); };
-	scene.motion = Moving;
-	scene.bend = [=](Point p, int frame) { return Point{p.x - wave(p.y, frame), p.y}; };
-	std::tie(mean, worst) = follow(scene, [=](Point p, int frame) { return Moving(frame)(Point{p.x + wave(p.y, frame), p.y}); });
+	bent.motion = Moving;
+	bent.bend = [=](Point p, int frame) { return Point{p.x - wave(p.y, frame), p.y}; };
+	auto [mean, worst] = follow(bent, [=](Point p, int frame) { return Moving(frame)(Point{p.x + wave(p.y, frame), p.y}); });
 	EXPECT_LT(mean, .5);
 	EXPECT_LT(worst, 2);
+
+	std::tie(mean, worst) = simple.get();
+	EXPECT_LT(mean, .25);
+	EXPECT_LT(worst, 1.5);
+	std::tie(mean, worst) = guessed.get();
+	EXPECT_LT(mean, .5);
+	EXPECT_LT(worst, 3);
 }
 
 TEST(lagi_motion, corrections) {
