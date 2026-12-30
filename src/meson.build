@@ -97,6 +97,7 @@ aegisub_src = files(
     'hotkey.cpp',
     'hotkey_data_view_model.cpp',
     'initial_line_state.cpp',
+    'line_follower.cpp',
     'main.cpp',
     'mcp/describe.cpp',
     'mcp/modal_guard.cpp',

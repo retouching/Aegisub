@@ -1,0 +1,68 @@
+// Copyright (c) 2026, Aegisub Sakiko Edition contributors
+//
+// Permission to use, copy, modify, and distribute this software for any
+// purpose with or without fee is hereby granted, provided that the above
+// copyright notice and this permission notice appear in all copies.
+//
+// THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+// WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+// MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+// ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+// WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+// ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+// OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+//
+// Aegisub Project http://www.aegisub.org/
+
+/// @file line_follower.h
+/// @see line_follower.cpp
+/// @ingroup visual_ts
+
+#pragma once
+
+#include <libaegisub/motion/track.h>
+
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+class AssDialogue;
+namespace agi { struct Context; }
+
+/// Makes lines move with something in the video
+namespace line_follower {
+
+struct Motion {
+	/// How the picture has changed in each frame since the one in which the line
+	/// is at the right place, in pixels of the video. The line is only shown in
+	/// these frames.
+	std::map<int, agi::motion::Transform> transforms;
+	/// The same for things which bend. Only drawings and clips can.
+	std::map<int, agi::motion::Deformation> deformations;
+};
+
+struct Options {
+	/// Change the size of borders and shadows, and the strength of the blur
+	bool scale_borders = true;
+	bool move_clip = true;
+	/// Move each point of drawings, rather than setting rotations and such
+	bool bend = false;
+	/// Use \move where the line goes straight on
+	bool use_move = true;
+	/// How far off it can then be, in the script's coordinates
+	double tolerance = .1;
+};
+
+struct Result {
+	std::vector<std::unique_ptr<AssDialogue>> lines;
+	/// What can't be done well, for the user
+	std::vector<std::string> notes;
+};
+
+/// Make copies of a line which follow a motion. There are as few of them as
+/// possible, but usually one per frame.
+Result Follow(agi::Context *c, AssDialogue const& line, Motion const& motion, Options const& options);
+
+}
