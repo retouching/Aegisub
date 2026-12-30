@@ -16,6 +16,7 @@ import pathlib
 import random
 import re
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
@@ -264,6 +265,42 @@ def write_audio(path, seconds=6, rate=16000):
         if sys.byteorder == "big":
             tone.byteswap()
         file.writeframes(bytes(4 * rate) + tone.tobytes() + bytes(2 * rate * (seconds - 3)))
+    return path
+
+
+def write_tracks(path):
+    """Make a Matroska file with two audio tracks of 1 and 2 channels, and two
+    subtitle tracks, all of 2 seconds"""
+    def element(id, *content):
+        data = b"".join(part if isinstance(part, bytes) else part.encode() if isinstance(part, str) else part.to_bytes(4, "big") for part in content)
+        return bytes.fromhex(id) + (len(data) | 1 << 56).to_bytes(8, "big") + data
+
+    def track(number, kind, codec, language, name, *settings):
+        return element("AE", element("D7", number), element("73C5", number), element("83", kind), element("86", codec),
+            element("22B59C", language), element("536E", name), *settings)
+
+    def sound(channels):
+        return element("E1", element("B5", struct.pack(">d", 8000)), element("9F", channels), element("6264", 16))
+
+    header = SCRIPT[:SCRIPT.index("Dialogue:")]
+    tracks = [
+        track(1, 2, "A_PCM/INT/LIT", "jpn", "Mono", sound(1)),
+        track(2, 2, "A_PCM/INT/LIT", "eng", "Stereo", sound(2)),
+        track(3, 17, "S_TEXT/ASS", "eng", "Dialogue", element("63A2", header)),
+        track(4, 17, "S_TEXT/ASS", "eng", "Signs", element("63A2", header)),
+    ]
+    blocks = [element("A3", bytes([0x80 | number]), time.to_bytes(2, "big"), b"\x80", bytes(1600 * number))
+        for time in range(0, 2000, 100) for number in (1, 2)]
+    for number, text in ((3, "Bonjour"), (4, "PANNEAU")):
+        block = element("A1", bytes([0x80 | number]), bytes(3), f"0,0,Default,,0,0,0,,{text}")
+        blocks.insert(number - 3, element("A0", block, element("9B", 1000)))
+    path.write_bytes(
+        element("1A45DFA3", element("4286", 1), element("42F7", 1), element("42F2", 4), element("42F3", 8),
+            element("4282", "matroska"), element("4287", 4), element("4285", 2))
+        + element("18538067",
+            element("1549A966", element("2AD7B1", 1000000), element("4489", struct.pack(">d", 2000)), element("4D80", "test"), element("5741", "test")),
+            element("1654AE6B", *tracks),
+            element("1F43B675", element("E7", 0), *blocks)))
     return path
 
 
@@ -1499,6 +1536,19 @@ def test_files(env):
     status = call("close_file", type="subtitles", discard_changes=True)
     assert "path" not in status["script"] and status["script"]["lines"] == 1, status
     assert "never been saved" in fails(call, "save_subtitles")
+
+    # Which of the tracks to open can only be chosen by its number
+    tracks = str(write_tracks(env.directory / "tracks.mkv"))
+    error = fails(call, "open_file", path=tracks, type="audio")
+    assert "several tracks" in error and "Track 00" in error and "Track 01" in error and "Track 02" not in error, error
+    assert "no track 2 " in fails(call, "open_file", path=tracks, type="audio", track=2)
+    assert call("get_status")["audio"] is None
+    assert [call("open_file", path=tracks, type="audio", track=i)["audio"]["channels"] for i in (1, 0)] == [2, 1]
+    error = fails(call, "open_file", path=tracks, type="subtitles", discard_changes=True)
+    assert "several tracks" in error and "Dialogue" in error and "Signs" in error, error
+    for track, text in ((3, "PANNEAU"), (2, "Bonjour")):
+        call("open_file", path=tracks, type="subtitles", track=track, discard_changes=True)
+        assert [line["text"] for line in call("list_lines")["lines"]] == [text]
 
 
 def test_assets(env):

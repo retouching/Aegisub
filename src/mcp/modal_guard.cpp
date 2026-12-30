@@ -24,9 +24,20 @@
 #include "../dialog_progress.h"
 
 #include <algorithm>
+#include <cstdlib>
+#include <wx/choicdlg.h>
+#include <wx/listbox.h>
 #include <wx/msgdlg.h>
 
 namespace mcp {
+namespace {
+/// Get the first number of a text, such as 2 for "Track 02: aac"
+std::optional<int> FirstNumber(std::string const& text) {
+	auto start = text.find_first_of("0123456789");
+	if (start == std::string::npos) return {};
+	return std::atoi(text.c_str() + start);
+}
+}
 
 ModalGuard::ModalGuard() { Register(); }
 
@@ -61,6 +72,19 @@ int ModalGuard::Enter(wxDialog *dialog) {
 		else {
 			answer = wxID_OK;
 			entry.answer = "OK";
+		}
+	}
+	else if (auto list = dynamic_cast<wxSingleChoiceDialog *>(dialog)) {
+		for (auto child : list->GetChildren()) {
+			auto box = dynamic_cast<wxListBox *>(child);
+			if (!box) continue;
+			for (auto const& choice : box->GetStrings()) entry.choices.push_back(from_wx(choice));
+		}
+		auto it = std::ranges::find_if(entry.choices, [&](auto const& choice) { return number && FirstNumber(choice) == number; });
+		if (it != entry.choices.end()) {
+			list->SetSelection(static_cast<int>(it - entry.choices.begin()));
+			answer = wxID_OK;
+			entry.answer = *it;
 		}
 	}
 	answered->push_back(std::move(entry));
@@ -107,6 +131,7 @@ ModalGuard::Scope::Scope(ModalGuard& guard, std::vector<AnsweredDialog>& answere
 
 ModalGuard::Scope::~Scope() {
 	guard.answered = previous;
+	guard.number.reset();
 	// Get what other threads have logged too
 	wxLog::FlushActive();
 	wxLog::SetActiveTarget(previous_log);

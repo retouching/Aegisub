@@ -57,6 +57,11 @@ void Request::Finish(json::Object result) {
 			entry["title"] = dialog.title;
 			if (!dialog.message.empty()) entry["message"] = dialog.message;
 			if (!dialog.answer.empty()) entry["answer"] = dialog.answer;
+			if (!dialog.choices.empty()) {
+				json::Array choices;
+				for (auto const& choice : dialog.choices) choices.push_back(choice);
+				entry["choices"] = std::move(choices);
+			}
 			list.push_back(std::move(entry));
 		}
 		json::Object block;

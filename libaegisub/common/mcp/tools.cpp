@@ -755,7 +755,8 @@ std::vector<Tool> MakeTools() {
 		"The result is that of get_status. A long video may take minutes to index the first time.",
 		R"({
 			"path": {"type": "string", "description": "Absolute path of the file"},
-			"type": {"type": "string", "enum": ["subtitles", "video", "audio", "timecodes", "keyframes"], "description": "What to open it as. By default, it depends on the extension. Use subtitles to read those inside of a video"},
+			"type": {"type": "string", "enum": ["subtitles", "video", "audio", "timecodes", "keyframes"], "description": "What to open it as. By default, it depends on the extension. Use subtitles to read those inside of a video, and audio for its sound"},
+			"track": {"type": "integer", "minimum": 0, "description": "Number of the track to open, for files which have several of this kind. Without it, the error lists them"},
 			"encoding": {"type": "string", "description": "Character set of a subtitle file, detected by default"},
 			"discard_changes": {"type": "boolean", "description": "Open the subtitles even though the current ones have unsaved changes, which are lost. Ask the user first"}
 		})",

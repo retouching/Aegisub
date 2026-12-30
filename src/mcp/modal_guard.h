@@ -34,6 +34,8 @@ struct AnsweredDialog {
 	std::string title;
 	std::string message;
 	std::string answer;
+	/// What it asked to choose from
+	std::vector<std::string> choices = {};
 };
 
 /// Keeps track of the open modal dialogs, and answers those which come up
@@ -43,6 +45,7 @@ struct AnsweredDialog {
 class ModalGuard final : wxModalDialogHook {
 	std::vector<wxDialog *> open;
 	std::vector<AnsweredDialog> *answered = nullptr;
+	std::optional<int> number;
 
 	int Enter(wxDialog *dialog) override;
 	void Exit(wxDialog *dialog) override;
@@ -54,6 +57,10 @@ public:
 
 	/// Title of the modal dialog in front, if there is one
 	std::optional<std::string> OpenDialog() const;
+
+	/// Choose what has this number in the lists which come up, such as those of
+	/// the tracks of a file, until the end of the current Scope
+	void Choose(std::optional<int> number) { this->number = number; }
 
 	/// Answers dialogs for as long as it exists
 	class Scope {

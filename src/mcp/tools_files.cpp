@@ -19,6 +19,7 @@
 /// @ingroup mcp
 
 #include "describe.h"
+#include "modal_guard.h"
 #include "request.h"
 
 #include "../ass_exporter.h"
@@ -86,6 +87,16 @@ std::string LastError(Request const& request) {
 	return " " + request.dialogs.back().message;
 }
 
+/// Tell which tracks there are when a file has several of the wanted kind
+void CheckTrack(Request& request, std::optional<int> track) {
+	if (request.dialogs.empty() || request.dialogs.back().choices.empty()) return;
+	auto tracks = agi::Join("\n", request.dialogs.back().choices);
+	// This says it all
+	request.dialogs.pop_back();
+	throw ToolError(agi::format("%s Use track with the number of the one to open:\n%s",
+		track ? agi::format("There is no track %d of this kind.", *track) : std::string("This file has several tracks of this kind."), tracks));
+}
+
 json::Object OpenFile(Request& request) {
 	auto project = request.c->project.get();
 	auto path = GetPath(request);
@@ -96,6 +107,9 @@ json::Object OpenFile(Request& request) {
 
 	auto type = request.Get<std::string>("type");
 	if (!type) type = GuessType(path);
+
+	auto track = request.Get<int>("track");
+	ModalGuard::Get()->Choose(track);
 
 	bool opened = false;
 	if (*type == "subtitles") {
@@ -113,7 +127,10 @@ json::Object OpenFile(Request& request) {
 	else
 		opened = project->LoadKeyframes(path);
 
-	if (!opened) throw ToolError("Could not open the file." + LastError(request));
+	if (!opened) {
+		CheckTrack(request, track);
+		throw ToolError("Could not open the file." + LastError(request));
+	}
 	return JsonResult(DescribeStatus(request.c));
 }
 
