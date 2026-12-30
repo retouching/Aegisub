@@ -136,18 +136,18 @@ jobs:
               apt-get update
               apt-get -y install --no-install-recommends \
                 g++ git meson ninja-build cmake pkg-config gettext intltool dpkg-dev file \
-                libasound2-dev libboost-chrono-dev libboost-locale-dev libboost-regex-dev \
-                libboost-system-dev libboost-thread-dev libffms2-dev libfftw3-dev \
-                libfontconfig1-dev libgl1-mesa-dev libgmock-dev libgtest-dev libhunspell-dev \
-                libass-dev libicu-dev libopenal-dev libportal-gtk3-dev libpulse-dev \
-                libuchardet-dev libwxgtk3.2-dev zlib1g-dev \
+                libasound2-dev libass-dev libffms2-dev libfftw3-dev libfontconfig1-dev \
+                libgl1-mesa-dev libgmock-dev libgtest-dev libhunspell-dev libicu-dev \
+                libopenal-dev libportal-gtk3-dev libpulse-dev libuchardet-dev \
+                libwxgtk3.2-dev zlib1g-dev \
                 lua5.1 liblua5.1-0-dev luarocks unzip ca-certificates \
                 fonts-dejavu-core libgl1-mesa-dri xvfb
               luarocks --lua-version=5.1 install busted
-              # Their versions change with each release of Debian and Ubuntu. Without
-              # the shared libraries, they are linked into Aegisub, and the package
-              # installs on the later releases too.
-              rm /usr/lib/x86_64-linux-gnu/libboost_*.so /usr/lib/x86_64-linux-gnu/libicu*.so
+              # Debian and Ubuntu change the versions of ICU and Boost with each release.
+              # They are linked into Aegisub, so that the package installs on the later
+              # releases too: ICU by removing its shared libraries, and Boost from source.
+              rm /usr/lib/x86_64-linux-gnu/libicu*.so
+            options: --force-fallback-for=boost -Dboost:default_library=static
             install: apt-get -y install
     defaults:
       run:
@@ -164,7 +164,7 @@ jobs:
         run: |
           # The checkout belongs to another user than the container's
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          meson setup build --prefix=/usr -Dbuildtype=release -Denable_update_checker=false
+          meson setup build --prefix=/usr -Dbuildtype=release -Denable_update_checker=false ${{ matrix.options }}
 
       - name: Build
         run: meson compile -C build
