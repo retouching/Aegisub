@@ -162,6 +162,10 @@ public:
 	/// @brief Stop all audio playback
 	void Stop();
 
+	/// @brief Determine whether the open audio can be heard
+	/// @return False if there is no audio, or no device to play it on
+	bool CanPlay() const { return player != nullptr; }
+
 	/// @brief Determine whether playback is ongoing
 	/// @return True if audio is being played back
 	bool IsPlaying();

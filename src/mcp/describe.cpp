@@ -111,6 +111,7 @@ json::Object DescribeStatus(agi::Context *c) {
 		audio["sample_rate"] = provider->GetSampleRate();
 		audio["channels"] = provider->GetChannels();
 		audio["playing"] = c->audioController->IsPlaying();
+		audio["can_play"] = c->audioController->CanPlay();
 		status["audio"] = std::move(audio);
 	}
 	else

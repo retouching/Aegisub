@@ -416,6 +416,20 @@ def test_audio(env):
     assert "No video nor audio" not in call.text("stop")
 
 
+def test_no_sound(env):
+    """The audio can be used without a device to play it on"""
+    # Only the libraries used on Linux can be told to find no device
+    env.env |= {"ALSA_CONFIG_PATH": os.devnull, "ALSOFT_DRIVERS": "none", "PULSE_SERVER": "unix:/nowhere"}
+    _, call = env.start(env.write("silent.ass", SCRIPT), write_audio(env.directory / "silent.wav"))
+    audio = wait_until(lambda: call("get_status")["audio"])
+    assert audio["duration_ms"] == 6000 and not audio["playing"], audio
+    assert call("get_audio_levels", from_ms=1900, to_ms=2100, step_ms=100)["levels_db"] == [-96, -9]
+    if sys.platform == "linux":
+        assert audio["can_play"] is False, audio
+        assert "no audio device" in fails(call, "play", from_ms=0, to_ms=1000)
+    call.text("stop")
+
+
 def test_edit(env):
     _, call = env.start(env.write("edit.ass", SCRIPT))
 

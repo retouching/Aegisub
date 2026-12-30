@@ -174,8 +174,11 @@ json::Object Play(Request& request) {
 			throw ToolError("This is after the end of the video.");
 		c->videoController->PlayRange(range);
 	}
-	else if (c->project->AudioProvider())
+	else if (c->project->AudioProvider()) {
+		if (!c->audioController->CanPlay())
+			throw ToolError("This computer can't play sound: no audio device could be opened. The audio can still be looked at.");
 		c->audioController->PlayRange(range);
+	}
 	else
 		throw ToolError("No video nor audio is open.");
 	return agi::mcp::TextResult("Playing.");

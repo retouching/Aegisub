@@ -7445,6 +7445,10 @@ msgstr "MCP : connecté"
 msgid "MCP: ready"
 msgstr "MCP : prêt"
 
+#: src/audio_controller.cpp
+msgid "Can't play sound: no audio device could be opened"
+msgstr "Lecture du son impossible : aucun périphérique audio n'a pu être ouvert"
+
 #: src/mcp/server.cpp
 #, c-format
 msgid "Could not start the MCP server: %s"

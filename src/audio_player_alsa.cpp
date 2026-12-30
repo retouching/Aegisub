@@ -42,6 +42,7 @@
 
 #include <libaegisub/audio/provider.h>
 #include <libaegisub/log.h>
+#include <libaegisub/string.h>
 
 #include <atomic>
 #include <algorithm>
@@ -290,13 +291,24 @@ do_setup:
 	}
 }
 
-AlsaPlayer::AlsaPlayer(agi::AudioProvider *provider) try
+AlsaPlayer::AlsaPlayer(agi::AudioProvider *provider)
 : provider(provider)
-, thread(&AlsaPlayer::PlaybackThread, this)
 {
-}
-catch (std::system_error const&) {
-	throw AudioPlayerOpenError("AlsaPlayer: Creating the playback thread failed");
+	// Check that there is a device, so that another player can be used if not.
+	// A busy one is fine: the thread waits for it when it opens it again.
+	snd_pcm_t *pcm = nullptr;
+	int err = snd_pcm_open(&pcm, device_name.c_str(), SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK);
+	if (err == 0)
+		snd_pcm_close(pcm);
+	else if (err != -EBUSY)
+		throw AudioPlayerOpenError(agi::Str("Failed to open the ALSA device ", device_name, ": ", snd_strerror(err)));
+
+	try {
+		thread = std::thread(&AlsaPlayer::PlaybackThread, this);
+	}
+	catch (std::system_error const&) {
+		throw AudioPlayerOpenError("AlsaPlayer: Creating the playback thread failed");
+	}
 }
 
 AlsaPlayer::~AlsaPlayer()

@@ -30,6 +30,7 @@
 #include "audio_controller.h"
 
 #include "audio_timing.h"
+#include "frame_main.h"
 #include "include/aegisub/audio_player.h"
 #include "include/aegisub/context.h"
 #include "options.h"
@@ -103,8 +104,9 @@ void AudioController::OnAudioPlayerChanged()
 	}
 	catch (...)
 	{
-		/// @todo This really shouldn't be just swallowing all audio player open errors
-		context->project->CloseAudio();
+		// GetAudioPlayer has logged why. The audio can still be seen and timed
+		// without hearing it, for example on a computer without a sound card.
+		context->frame->StatusTimeout(_("Can't play sound: no audio device could be opened"));
 	}
 	AnnounceAudioPlayerOpened();
 }
