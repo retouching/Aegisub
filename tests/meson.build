@@ -37,6 +37,7 @@ tests_src = [
     'tests/line_wrap.cpp',
     'tests/lua_lfs.cpp',
     'tests/lua_utils.cpp',
+    'tests/image.cpp',
     'tests/mcp_bridge.cpp',
     'tests/mcp_session.cpp',
     'tests/mcp_tools.cpp',

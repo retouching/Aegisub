@@ -23,6 +23,7 @@ libaegisub_src = [
     'common/format.cpp',
     'common/fs.cpp',
     'common/hotkey.cpp',
+    'common/image.cpp',
     'common/io.cpp',
     'common/json.cpp',
     'common/kana_table.cpp',
