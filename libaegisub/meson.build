@@ -45,6 +45,12 @@ libaegisub_src = [
     'common/cajun/reader.cpp',
     'common/cajun/writer.cpp',
 
+    'common/mcp/bridge.cpp',
+    'common/mcp/instance_server.cpp',
+    'common/mcp/local_socket.cpp',
+    'common/mcp/session.cpp',
+    'common/mcp/tools.cpp',
+
     'lua/modules.cpp',
     'lua/script_reader.cpp',
     'lua/utils.cpp',
