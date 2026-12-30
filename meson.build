@@ -304,7 +304,7 @@ else
     endif
 
     deps += wx.dependency('wxmono')
-    foreach cmake_target: ['wxregex', 'wxscintilla', 'wxlexilla']
+    foreach cmake_target: ['wxregex', 'wxscintilla', 'wxlexilla', 'wxjpeg']
         if wx.target_list().contains(cmake_target)
             deps += wx.dependency(cmake_target)
         endif
