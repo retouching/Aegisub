@@ -71,6 +71,12 @@ class AsyncVideoProvider {
 
 	std::shared_ptr<VideoFrame> ProcFrame(int frame, double time, bool raw = false);
 
+	/// Render the subtitles with a transparent background
+	VideoFrame RenderSubtitles(double time);
+	/// Render the subtitles currently loaded in the provider with a
+	/// transparent background
+	VideoFrame DrawOnTransparent(double time);
+
 	/// Produce a frame if req_version is still the current version
 	void ProcAsync(uint_fast32_t req_version, bool check_updated);
 
@@ -120,6 +126,29 @@ public:
 	/// results in the current rendered frame with subtitles. This function is for
 	/// purposes like copying the current subtitles to the clipboard.
 	VideoFrame GetSubtitles(double time);
+
+	/// What to render, see RenderAsync
+	struct RenderRequest {
+		/// Frame number
+		int frame;
+		/// Exact start time of the frame in milliseconds
+		double time;
+		/// Render the video. If false, the background is transparent.
+		bool video = true;
+		/// Render the subtitles
+		bool subtitles = true;
+		/// Subtitles to use instead of those of the project
+		std::shared_ptr<AssFile> replacement;
+	};
+
+	/// Called from the worker thread, with an error message if the frame is null
+	using RenderCallback = std::function<void (std::shared_ptr<const VideoFrame>, std::string const&)>;
+
+	/// @brief Get a frame without blocking the calling thread
+	///
+	/// Unlike RequestFrame, this doesn't change what is displayed, and each
+	/// request is honored.
+	void RenderAsync(RenderRequest request, RenderCallback callback);
 
 	/// Ask the video provider to change YCbCr matrices
 	void SetColorSpace(agi::ycbcr::Header matrix);

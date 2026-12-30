@@ -93,17 +93,15 @@ VideoFrame AsyncVideoProvider::GetBlankFrame(bool white) {
 	return result;
 }
 
-VideoFrame AsyncVideoProvider::GetSubtitles(double time) {
+VideoFrame AsyncVideoProvider::DrawOnTransparent(double time) {
 	// We are looking for an RGBA image for which blending that image is equivalent
 	// to blending the current frame's subtitles (however the subtitle provider does this,
 	// usually by blending many separate small images with alpha).
 	// To do this, draw the subtitles once on a black frame and once on a white frame
 	// and solve for the color and alpha.
 	VideoFrame frame_black = GetBlankFrame(false);
-	if (!subs) return frame_black;
 	VideoFrame frame_white = GetBlankFrame(true);
 
-	subs_provider->LoadSubtitles(subs.get());
 	subs_provider->DrawSubtitles(frame_black, time / 1000.);
 	subs_provider->DrawSubtitles(frame_white, time / 1000.);
 
@@ -130,6 +128,54 @@ VideoFrame AsyncVideoProvider::GetSubtitles(double time) {
 	});
 
 	return frame_black;
+}
+
+VideoFrame AsyncVideoProvider::RenderSubtitles(double time) {
+	if (!subs || !subs_provider) return GetBlankFrame(false);
+
+	if (single_frame != SUBS_FILE_ALREADY_LOADED) {
+		if (single_frame == NEW_SUBS_FILE)
+			AssFixStylesFilter::ProcessSubs(subs.get());
+		subs_provider->LoadSubtitles(subs.get());
+		single_frame = SUBS_FILE_ALREADY_LOADED;
+	}
+	return DrawOnTransparent(time);
+}
+
+VideoFrame AsyncVideoProvider::GetSubtitles(double time) {
+	VideoFrame ret;
+	worker->Sync([&]{ ret = RenderSubtitles(time); });
+	return ret;
+}
+
+void AsyncVideoProvider::RenderAsync(RenderRequest request, RenderCallback callback) {
+	worker->Async([this, request = std::move(request), callback = std::move(callback)] {
+		std::shared_ptr<VideoFrame> frame;
+		std::string error;
+		try {
+			if (request.replacement && subs_provider) {
+				// What the provider has loaded is no longer that of the project
+				single_frame = NEW_SUBS_FILE;
+				AssFixStylesFilter::ProcessSubs(request.replacement.get());
+				subs_provider->LoadSubtitles(request.replacement.get());
+				if (request.video) {
+					frame = ProcFrame(request.frame, request.time, true);
+					subs_provider->DrawSubtitles(*frame, request.time / 1000.);
+				}
+				else
+					frame = std::make_shared<VideoFrame>(DrawOnTransparent(request.time));
+			}
+			else if (request.video)
+				frame = ProcFrame(request.frame, request.time, !request.subtitles);
+			else
+				frame = std::make_shared<VideoFrame>(RenderSubtitles(request.time));
+		}
+		catch (agi::Exception const& e) {
+			error = e.GetMessage();
+			frame.reset();
+		}
+		callback(frame, error);
+	});
 }
 
 std::pair<int, int> AsyncVideoProvider::GetDisplayResolution() const {
