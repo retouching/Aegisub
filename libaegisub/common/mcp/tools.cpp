@@ -189,6 +189,37 @@ std::vector<Tool> MakeTools() {
 			"time_ms": {"type": "integer", "description": "Time of the frame, instead of its number"}
 		})"));
 
+	tools.push_back(AppTool(ReadOnly, "view_audio",
+		"See a part of the audio as a waveform above a spectrogram, with times in milliseconds. Speech shows up as "
+		"stacked bright bands in the spectrogram. The start of each line is drawn in cyan with its number, and its end in pink.",
+		R"({
+			"from_ms": {"type": "integer", "description": "Start time"},
+			"to_ms": {"type": "integer", "description": "End time, at most two minutes later. A few seconds give a precise view"},
+			"lines": {"type": "boolean", "description": "Draw where the lines start and end, true by default"},
+			"width": {"type": "integer", "minimum": 200, "maximum": 2048, "description": "Width of the image in pixels, 1280 by default"}
+		})",
+		{"from_ms", "to_ms"}));
+
+	tools.push_back(AppTool(ReadOnly, "get_audio_levels",
+		"Measure how loud the audio is over time, to find out exactly when someone starts or stops speaking. Levels are in "
+		"dB: 0 is the loudest, and -96 is silence.",
+		R"({
+			"from_ms": {"type": "integer", "description": "Start time"},
+			"to_ms": {"type": "integer", "description": "End time"},
+			"step_ms": {"type": "integer", "minimum": 5, "maximum": 10000, "description": "Duration each level covers, 50 by default. There are at most 2000 levels"}
+		})",
+		{"from_ms", "to_ms"}));
+
+	tools.push_back(AppTool(!ReadOnly, "play",
+		"Play a line or a range of the video and audio to the user. You can't hear it: use view_audio instead.",
+		R"({
+			"id": {"type": "integer", "description": "ID of the line to play"},
+			"from_ms": {"type": "integer", "description": "Start time, instead of a line"},
+			"to_ms": {"type": "integer", "description": "End time, instead of a line"}
+		})"));
+
+	tools.push_back(AppTool(!ReadOnly, "stop", "Stop playing the video and audio.", "{}"));
+
 	return tools;
 }
 

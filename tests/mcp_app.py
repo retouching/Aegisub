@@ -5,8 +5,10 @@ Usage: mcp_app.py path/to/aegisub path/to/aegisub-mcp [test...]
 On Linux it runs in Xvfb, so that no window appears.
 """
 
+import array
 import base64
 import json
+import math
 import os
 import pathlib
 import signal
@@ -14,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import wave
 
 SOURCE = pathlib.Path(__file__).resolve().parent.parent
 
@@ -196,6 +199,19 @@ def write_video(path, width=320, height=180, frames=60):
     return path
 
 
+def write_audio(path, seconds=6, rate=16000):
+    """Make a WAV file with a tone from 2 to 3 seconds"""
+    with wave.open(str(path), "wb") as file:
+        file.setnchannels(1)
+        file.setsampwidth(2)
+        file.setframerate(rate)
+        tone = array.array("h", (int(16000 * math.sin(i * 2 * math.pi * 500 / rate)) for i in range(rate)))
+        if sys.byteorder == "big":
+            tone.byteswap()
+        file.writeframes(bytes(4 * rate) + tone.tobytes() + bytes(2 * rate * (seconds - 3)))
+    return path
+
+
 def jpeg_size(data):
     """Get the width and height of a JPEG image"""
     assert data[:2] == b"\xff\xd8", data[:10]
@@ -212,6 +228,15 @@ def view(call, tool, **arguments):
     if directory := os.environ.get("MCP_TEST_IMAGES"):
         (pathlib.Path(directory) / f"{tool}-{call.last_id}.jpg").write_bytes(data)
     return json.loads(text["text"]), jpeg_size(data)
+
+
+def wait_until(function):
+    """Wait for a function to return something, and get it"""
+    for _ in range(200):
+        if result := function():
+            return result
+        time.sleep(0.05)
+    raise AssertionError("Nothing happened")
 
 
 def fails(function, *arguments, **named):
@@ -269,11 +294,7 @@ def test_view(env):
     script = env.write("view.ass", SCRIPT)
     _, call = env.start(script, write_video(env.directory / "video.y4m"))
 
-    for _ in range(100):
-        video = call("get_status")["video"]
-        if video:
-            break
-        time.sleep(0.05)
+    video = wait_until(lambda: call("get_status")["video"])
     assert video["resolution"] == {"width": 320, "height": 180} and video["frames"] == 60 and video["fps"] == 25, video
 
     # The script's resolution is twice that of the video
@@ -310,6 +331,21 @@ def test_view(env):
     call.text("seek_video", frame=12)
     assert call("get_status")["video"]["current_frame"] == 12
     assert view(call, "view_frame")[0]["frame"] == 12
+
+
+def test_audio(env):
+    _, call = env.start(env.write("audio.ass", SCRIPT), write_audio(env.directory / "audio.wav"))
+    wait_until(lambda: call("get_status")["audio"])
+    assert call("get_status")["audio"]["duration_ms"] == 6000
+
+    levels = call("get_audio_levels", from_ms=1000, to_ms=4000, step_ms=100)["levels_db"]
+    assert levels == [-96] * 10 + [-9] * 10 + [-96] * 10, levels
+    assert len(call("get_audio_levels", from_ms=0, to_ms=333, step_ms=100)["levels_db"]) == 4
+    assert "6000 ms long" in fails(call, "get_audio_levels", from_ms=7000, to_ms=8000)
+
+    info, size = view(call, "view_audio", from_ms=1000, to_ms=5000, width=800)
+    assert size == (800, 440) and info["ms_per_pixel"] == 5, (info, size)
+    assert "No video nor audio" not in call.text("stop")
 
 
 def test_all_tools_exist(env):

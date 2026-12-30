@@ -212,7 +212,7 @@ double RoundStep(double min_step) {
 	return power * 10;
 }
 
-void DrawGrid(Image& image, ImageView const& view) {
+void DrawGrid(Image& image, ImageView const& view, bool rows) {
 	constexpr int min_spacing = 80;
 
 	auto number = [](double value) {
@@ -236,7 +236,7 @@ void DrawGrid(Image& image, ImageView const& view) {
 		image.Fill({x, 0, 1, image.Height()}, {255, 255, 255}, .6);
 		image.Fill({x + 1, 0, 1, image.Height()}, {0, 0, 0}, .6);
 	});
-	each(view.y, view.unit_y, image.Height(), [&](int y, std::string const&) {
+	if (rows) each(view.y, view.unit_y, image.Height(), [&](int y, std::string const&) {
 		image.Fill({0, y, image.Width(), 1}, {255, 255, 255}, .6);
 		image.Fill({0, y + 1, image.Width(), 1}, {0, 0, 0}, .6);
 	});
@@ -245,7 +245,7 @@ void DrawGrid(Image& image, ImageView const& view) {
 	// left, below that of the first column if there is one
 	auto label_height = Image::LabelSize("0").height;
 	each(view.x, view.unit_x, image.Width(), [&](int x, std::string const& text) { image.Label(text, x + 2, 0); });
-	each(view.y, view.unit_y, image.Height(), [&](int y, std::string const& text) {
+	if (rows) each(view.y, view.unit_y, image.Height(), [&](int y, std::string const& text) {
 		if (y + 2 >= label_height) image.Label(text, 0, y + 2);
 	});
 }

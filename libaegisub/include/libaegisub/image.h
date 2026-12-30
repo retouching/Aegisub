@@ -100,7 +100,8 @@ struct ImageView {
 };
 
 /// Draw a grid with round coordinates, and label its lines
-void DrawGrid(Image& image, ImageView const& view);
+/// @param rows Also draw the horizontal lines
+void DrawGrid(Image& image, ImageView const& view, bool rows = true);
 
 /// Get a round step, of the form 1, 2 or 5 times a power of ten
 double RoundStep(double min_step);

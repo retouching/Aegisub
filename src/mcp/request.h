@@ -93,6 +93,7 @@ json::Object JsonResult(json::Object const& data);
 /// Add an image to a result. Can be called from any thread.
 void AddImage(json::Object& result, agi::Image const& image);
 
+void AddAudioTools(ToolMap& tools);
 void AddReadTools(ToolMap& tools);
 void AddViewTools(ToolMap& tools);
 

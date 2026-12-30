@@ -40,6 +40,7 @@
 
 class AssDialogue;
 class AsyncVideoProvider;
+class TimeRange;
 struct SubtitlesProviderErrorEvent;
 struct VideoProviderErrorEvent;
 
@@ -156,6 +157,8 @@ public:
 	void PrevFrame();
 	/// Seek to the beginning of the current line, then play to the end of it
 	void PlayLine();
+	/// Play the video and audio from a time to another, then stop
+	void PlayRange(TimeRange const& range);
 	/// Stop playing
 	void Stop();
 

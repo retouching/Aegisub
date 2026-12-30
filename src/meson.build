@@ -101,6 +101,7 @@ aegisub_src = files(
     'mcp/modal_guard.cpp',
     'mcp/request.cpp',
     'mcp/server.cpp',
+    'mcp/tools_audio.cpp',
     'mcp/tools_read.cpp',
     'mcp/tools_view.cpp',
     'menu.cpp',

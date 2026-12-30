@@ -152,15 +152,19 @@ void VideoController::Play() {
 void VideoController::PlayLine() {
 	Stop();
 
-	AssDialogue *curline = context->selectionController->GetActiveLine();
-	if (!curline) return;
+	if (AssDialogue *curline = context->selectionController->GetActiveLine())
+		PlayRange(TimeRange(curline->Start, curline->End));
+}
 
-	context->audioController->PlayRange(TimeRange(curline->Start, curline->End));
+void VideoController::PlayRange(TimeRange const& range) {
+	Stop();
+
+	context->audioController->PlayRange(range);
 
 	// Round-trip conversion to convert start to exact
-	int startFrame = FrameAtTime(context->selectionController->GetActiveLine()->Start, agi::vfr::START);
+	int startFrame = FrameAtTime(range.begin(), agi::vfr::START);
 	start_ms = TimeAtFrame(startFrame);
-	end_frame = FrameAtTime(context->selectionController->GetActiveLine()->End, agi::vfr::END) + 1;
+	end_frame = FrameAtTime(range.end(), agi::vfr::END) + 1;
 
 	JumpToFrame(startFrame);
 

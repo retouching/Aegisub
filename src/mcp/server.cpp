@@ -37,7 +37,9 @@
 #include <libaegisub/mcp/tools.h>
 #include <libaegisub/mcp/window_server.h>
 
+#include <chrono>
 #include <deque>
+#include <wx/timer.h>
 #include <wx/utils.h>
 
 namespace mcp {
@@ -45,6 +47,7 @@ namespace {
 ToolMap const& Functions() {
 	static const auto functions = [] {
 		ToolMap tools;
+		AddAudioTools(tools);
 		AddReadTools(tools);
 		AddViewTools(tools);
 		for (auto const& tool : agi::mcp::Tools()) {
@@ -55,6 +58,9 @@ ToolMap const& Functions() {
 	}();
 	return functions;
 }
+
+/// How long a tool may take. Clients give up after a minute or so.
+constexpr std::chrono::seconds TimeLimit(50);
 
 /// An ID which no other window has, see local_socket.h
 std::string NewWindowId() {
@@ -77,11 +83,20 @@ struct Server::Impl final : std::enable_shared_from_this<Impl> {
 	std::deque<std::shared_ptr<Call>> queue;
 	bool running = false;
 
+	/// Ends calls which take too long, or the ones after would never run
+	wxTimer timeout;
+	std::weak_ptr<Request> current;
+
 	std::vector<agi::signal::Connection> connections;
 	/// Must be destroyed first, as it stops the server's thread
 	std::unique_ptr<agi::mcp::WindowServer> server;
 
-	Impl(agi::Context *c) : c(c) { }
+	Impl(agi::Context *c) : c(c) {
+		timeout.Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
+			if (auto request = current.lock())
+				request->Fail("Aegisub took too long to answer. It may be busy decoding the video: try again later.");
+		});
+	}
 
 	/// @throws agi::EnvironmentError
 	void Start() {
@@ -146,15 +161,18 @@ struct Server::Impl final : std::enable_shared_from_this<Impl> {
 				"\" is open. Nothing was changed. Ask the user to close it, or try again later if it is a progress dialog.", true));
 
 		running = true;
+		timeout.StartOnce(std::chrono::milliseconds(TimeLimit).count());
 		auto request = std::make_shared<Request>(c, std::move(call), [weak = weak_from_this()] {
 			agi::dispatch::Main().Async([=] {
 				if (auto self = weak.lock()) {
 					self->running = false;
+					self->timeout.Stop();
 					self->RunNext();
 				}
 			});
 		});
 
+		current = request;
 		ModalGuard::Scope scope(*guard, request->dialogs);
 		try {
 			it->second(request);
