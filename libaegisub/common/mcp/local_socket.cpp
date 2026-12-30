@@ -24,7 +24,7 @@
 #include <boost/asio/read_until.hpp>
 #include <boost/asio/write.hpp>
 
-#include <charconv>
+#include <algorithm>
 #include <filesystem>
 
 #ifndef _WIN32
@@ -37,8 +37,8 @@ using Protocol = boost::asio::local::stream_protocol;
 
 /// Remove the sockets left behind by crashed processes
 void RemoveStaleSockets(boost::asio::io_context& context, fs::path const& directory) {
-	for (int pid : ListSockets(directory)) {
-		auto path = SocketPath(directory, pid);
+	for (auto const& id : ListSockets(directory)) {
+		auto path = SocketPath(directory, id);
 
 		// Another Aegisub may be between creating its socket and listening
 		std::error_code ec;
@@ -70,25 +70,24 @@ fs::path SocketDirectory() {
 	return Path().Decode("?state/mcp");
 }
 
-fs::path SocketPath(fs::path const& directory, int pid) {
-	return directory/(std::to_string(pid) + ".sock");
+fs::path SocketPath(fs::path const& directory, std::string const& id) {
+	return directory/(id + ".sock");
 }
 
-std::vector<int> ListSockets(fs::path const& directory) {
-	std::vector<int> pids;
+std::vector<std::string> ListSockets(fs::path const& directory) {
+	std::vector<std::string> ids;
 	std::error_code ec;
 	for (std::filesystem::directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec)) {
 		auto file = fs::path(it->path().filename());
 		if (file.extension().string() != ".sock") continue;
 
-		auto stem = file.stem().string();
-		int pid = 0;
-		auto [last, error] = std::from_chars(stem.data(), stem.data() + stem.size(), pid);
-		if (error == std::errc() && last == stem.data() + stem.size() && pid > 0)
-			pids.push_back(pid);
+		auto id = file.stem().string();
+		if (id.find_first_not_of("0123456789-") == id.npos)
+			ids.push_back(std::move(id));
 	}
-	std::ranges::sort(pids);
-	return pids;
+	// Such that 9 comes before 10
+	std::ranges::sort(ids, {}, [](auto const& id) { return std::pair(id.size(), id); });
+	return ids;
 }
 
 Connection::Connection(Socket socket) : socket(std::move(socket)) { }

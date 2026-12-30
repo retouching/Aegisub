@@ -46,7 +46,7 @@ libaegisub_src = [
     'common/cajun/writer.cpp',
 
     'common/mcp/bridge.cpp',
-    'common/mcp/instance_server.cpp',
+    'common/mcp/window_server.cpp',
     'common/mcp/local_socket.cpp',
     'common/mcp/session.cpp',
     'common/mcp/tools.cpp',

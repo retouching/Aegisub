@@ -14,7 +14,7 @@
 //
 // Aegisub Project http://www.aegisub.org/
 
-/// @file instance_server.h
+/// @file window_server.h
 /// @brief Aegisub's end of the connections with MCP bridges
 /// @ingroup libaegisub
 
@@ -35,10 +35,10 @@ struct Tool;
 
 /// Accepts connections from MCP bridges and hands their tool calls to Aegisub.
 ///
-/// It runs in a thread of its own. Its methods and those of Call can be
+/// Each window has its own. It runs in a separate thread. Its methods and those of Call can be
 /// called from any thread, even after the server has been destroyed for the
 /// latter.
-class InstanceServer final {
+class WindowServer final {
 	struct Impl;
 	std::shared_ptr<Impl> impl;
 
@@ -61,12 +61,12 @@ public:
 	using ConnectionsHandler = std::function<void (size_t)>;
 
 	/// @param directory Where to create the socket, see SocketDirectory()
-	/// @param pid Process ID which identifies this Aegisub
+	/// @param id Identifies this window, see local_socket.h
 	/// @throws EnvironmentError if the socket can't be created
-	InstanceServer(fs::path const& directory, int pid, std::string version, Handler handler, ConnectionsHandler on_connections = nullptr);
-	~InstanceServer();
+	WindowServer(fs::path const& directory, std::string id, std::string version, Handler handler, ConnectionsHandler on_connections = nullptr);
+	~WindowServer();
 
-	/// Set what to show the user to tell this Aegisub from others
+	/// Set what to show the user to tell this window from others
 	void SetTitle(std::string title);
 };
 

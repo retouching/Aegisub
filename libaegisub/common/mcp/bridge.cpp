@@ -57,30 +57,30 @@ Bridge::~Bridge() {
 }
 
 void Bridge::Call(ToolCall call) {
-	if (call.tool->name == "list_instances")
-		return ListInstances(call.id);
-	if (call.tool->name == "select_instance")
-		return SelectInstance(call.id, static_cast<int>(static_cast<json::Integer const&>(call.arguments["pid"])));
+	if (call.tool->name == "list_windows")
+		return ListWindows(call.id);
+	if (call.tool->name == "select_window")
+		return SelectWindow(call.id, json_util::get<json::String>(call.arguments, "id"));
 
 	if (current.connection)
 		return Forward(call);
 
-	FindInstances([this, call = std::make_shared<ToolCall>(std::move(call))](std::vector<Instance> instances) {
+	FindWindows([this, call = std::make_shared<ToolCall>(std::move(call))](std::vector<Window> windows) {
 		if (!session.IsPending(call->id)) return; // Cancelled in the meantime
 		auto fail = [&](std::string message) { session.Finish(call->id, TextResult(std::move(message), true)); };
 
 		// Another call may have connected in the meantime
 		if (!current.connection) {
-			if (instances.empty())
+			if (windows.empty())
 				return fail(not_running);
-			if (instances.size() > 1)
-				return fail("Several Aegisub windows are running. Choose one with list_instances and select_instance.");
-			if (!instances.front().compatible)
+			if (windows.size() > 1)
+				return fail("Several Aegisub windows are open. Choose one with list_windows and select_window.");
+			if (!windows.front().compatible)
 				return fail(incompatible);
 			if (lost && !call->tool->read_only)
-				return fail("The Aegisub in use was closed, and another one is running. Nothing was changed. "
+				return fail("The Aegisub window in use was closed, and another one is open. Nothing was changed. "
 					"Check what is open in it with get_status before going on.");
-			Use(std::move(instances.front()));
+			Use(std::move(windows.front()));
 		}
 		Forward(*call);
 	});
@@ -93,67 +93,67 @@ void Bridge::Cancel(int64_t call) {
 	current.connection->Send(json_util::to_line(message));
 }
 
-void Bridge::ListInstances(int64_t call) {
-	FindInstances([=, this](std::vector<Instance> instances) {
-		if (instances.empty())
+void Bridge::ListWindows(int64_t call) {
+	FindWindows([=, this](std::vector<Window> windows) {
+		if (windows.empty())
 			return session.Finish(call, TextResult(not_running));
 
 		json::Array list;
-		for (auto const& instance : instances) {
+		for (auto const& window : windows) {
 			json::Object entry;
-			entry["pid"] = instance.pid;
-			entry["title"] = instance.title;
-			entry["version"] = instance.version;
-			entry["compatible"] = instance.compatible;
-			entry["selected"] = current.connection && current.pid == instance.pid;
+			entry["id"] = window.id;
+			entry["title"] = window.title;
+			entry["version"] = window.version;
+			entry["compatible"] = window.compatible;
+			entry["selected"] = current.connection && current.id == window.id;
 			list.push_back(std::move(entry));
 		}
 		session.Finish(call, TextResult(json_util::to_line(list)));
 	});
 }
 
-void Bridge::SelectInstance(int64_t call, int pid) {
-	FindInstances([=, this](std::vector<Instance> instances) {
-		auto it = std::ranges::find(instances, pid, &Instance::pid);
-		if (it == instances.end())
-			return session.Finish(call, TextResult(agi::format("No Aegisub with process ID %d accepts connections.", pid), true));
+void Bridge::SelectWindow(int64_t call, std::string const& id) {
+	FindWindows([=, this](std::vector<Window> windows) {
+		auto it = std::ranges::find(windows, id, &Window::id);
+		if (it == windows.end())
+			return session.Finish(call, TextResult(agi::format("No Aegisub window with ID %s accepts connections.", id), true));
 		if (!it->compatible)
 			return session.Finish(call, TextResult(incompatible, true));
 
 		auto title = it->title;
-		if (!current.connection || current.pid != pid)
+		if (!current.connection || current.id != id)
 			Use(std::move(*it));
-		session.Finish(call, TextResult(agi::format("Connected to Aegisub %d: %s", pid, title)));
+		session.Finish(call, TextResult(agi::format("Connected to window %s: %s", id, title)));
 	});
 }
 
-void Bridge::FindInstances(std::function<void (std::vector<Instance>)> callback) {
+void Bridge::FindWindows(std::function<void (std::vector<Window>)> callback) {
 	/// State shared by the attempts to connect
 	struct Search {
-		std::vector<Instance> found;
+		std::vector<Window> found;
 		size_t remaining;
-		std::function<void (std::vector<Instance>)> callback;
+		std::function<void (std::vector<Window>)> callback;
 
-		void Done(std::optional<Instance> instance) {
-			if (instance) found.push_back(std::move(*instance));
+		void Done(std::optional<Window> window) {
+			if (window) found.push_back(std::move(*window));
 			if (--remaining) return;
 
-			std::ranges::sort(found, {}, &Instance::pid);
+			std::ranges::sort(found, {}, &Window::id);
 			callback(std::move(found));
 		}
 	};
 
-	/// An attempt to connect to one Aegisub
+	/// An attempt to connect to one window
 	struct Attempt : std::enable_shared_from_this<Attempt> {
 		std::shared_ptr<Search> search;
 		std::shared_ptr<Connection> connection;
 		Connection::Socket socket;
 		boost::asio::steady_timer timer;
-		int pid;
+		std::string id;
 		bool done = false;
 
-		Attempt(boost::asio::io_context& context, std::shared_ptr<Search> search, int pid)
-		: search(std::move(search)), socket(context), timer(context), pid(pid) { }
+		Attempt(boost::asio::io_context& context, std::shared_ptr<Search> search, std::string id)
+		: search(std::move(search)), socket(context), timer(context), id(std::move(id)) { }
 
 		void Start(fs::path const& path) {
 			timer.expires_after(HelloTimeout);
@@ -175,25 +175,25 @@ void Bridge::FindInstances(std::function<void (std::vector<Instance>)> callback)
 				auto root = json_util::from_string(line);
 				json::Object& message = root;
 				auto& hello = json_util::get<json::Object>(message, "hello");
-				Instance instance{connection, pid, "", "", false};
-				instance.compatible = json_util::get<json::Integer>(hello, "wire") == WireVersion;
-				if (auto version = json_util::find_string(hello, "version")) instance.version = *version;
-				if (auto title = json_util::find_string(hello, "title")) instance.title = *title;
-				Finish(std::move(instance));
+				Window window{connection, id, "", "", false};
+				window.compatible = json_util::get<json::Integer>(hello, "wire") == WireVersion;
+				if (auto version = json_util::find_string(hello, "version")) window.version = *version;
+				if (auto title = json_util::find_string(hello, "title")) window.title = *title;
+				Finish(std::move(window));
 			}
 			catch (json::Exception const&) {
 				Finish({});
 			}
 		}
 
-		void Finish(std::optional<Instance> instance) {
+		void Finish(std::optional<Window> window) {
 			if (done) return;
 			done = true;
 			timer.cancel();
 
 			auto self = shared_from_this();
-			if (instance)
-				// The connection is now in the instance, until someone uses it
+			if (window)
+				// The connection is now in the window, until someone uses it
 				connection->SetHandlers([](std::string_view) { }, [] { });
 			else {
 				boost::system::error_code ignored;
@@ -201,41 +201,41 @@ void Bridge::FindInstances(std::function<void (std::vector<Instance>)> callback)
 				if (connection) connection->Close();
 			}
 			connection.reset();
-			search->Done(std::move(instance));
+			search->Done(std::move(window));
 		}
 	};
 
-	auto pids = ListSockets(directory);
-	if (pids.empty()) {
+	auto ids = ListSockets(directory);
+	if (ids.empty()) {
 		// Never call back before returning, like when there is something to wait for
 		boost::asio::post(context, [callback = std::move(callback)] { callback({}); });
 		return;
 	}
 
 	auto search = std::make_shared<Search>();
-	search->remaining = pids.size();
-	search->callback = [this, callback = std::move(callback)](std::vector<Instance> found) {
+	search->remaining = ids.size();
+	search->callback = [this, callback = std::move(callback)](std::vector<Window> found) {
 		callback(found);
 		// An unused connection stays open until it is closed, as it waits for messages
-		for (auto& instance : found) {
-			if (instance.connection != current.connection) instance.connection->Close();
+		for (auto& window : found) {
+			if (window.connection != current.connection) window.connection->Close();
 		}
 	};
-	for (int pid : pids)
-		std::make_shared<Attempt>(context, search, pid)->Start(SocketPath(directory, pid));
+	for (auto const& id : ids)
+		std::make_shared<Attempt>(context, search, id)->Start(SocketPath(directory, id));
 }
 
-void Bridge::Use(Instance instance) {
+void Bridge::Use(Window window) {
 	if (current.connection) {
 		current.connection->Close();
-		InstanceClosed();
+		WindowClosed();
 	}
 
-	current = std::move(instance);
+	current = std::move(window);
 	lost = false;
 	current.connection->SetHandlers(
-		[this](std::string_view message) { ReceiveFromInstance(message); },
-		[this] { InstanceClosed(); });
+		[this](std::string_view message) { ReceiveFromWindow(message); },
+		[this] { WindowClosed(); });
 }
 
 void Bridge::Forward(ToolCall const& call) {
@@ -244,7 +244,7 @@ void Bridge::Forward(ToolCall const& call) {
 		call.id, json_util::to_line(call.tool->name), json_util::to_line(call.arguments)));
 }
 
-void Bridge::ReceiveFromInstance(std::string_view line) {
+void Bridge::ReceiveFromWindow(std::string_view line) {
 	try {
 		auto root = json_util::from_string(line);
 		json::Object& message = root;
@@ -264,11 +264,11 @@ void Bridge::ReceiveFromInstance(std::string_view line) {
 	}
 	catch (json::Exception const&) {
 		current.connection->Close();
-		InstanceClosed();
+		WindowClosed();
 	}
 }
 
-void Bridge::InstanceClosed() {
+void Bridge::WindowClosed() {
 	current = {};
 	lost = true;
 	// A new call may come in while the results are sent

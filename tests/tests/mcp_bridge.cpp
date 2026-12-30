@@ -18,7 +18,7 @@
 
 #include <libaegisub/json.h>
 #include <libaegisub/mcp/bridge.h>
-#include <libaegisub/mcp/instance_server.h>
+#include <libaegisub/mcp/window_server.h>
 #include <libaegisub/mcp/local_socket.h>
 #include <libaegisub/mcp/tools.h>
 
@@ -36,12 +36,12 @@ namespace {
 /// What Aegisub does with the calls
 struct FakeAegisub {
 	std::mutex mutex;
-	std::vector<InstanceServer::Call> calls;
+	std::vector<WindowServer::Call> calls;
 	std::atomic<size_t> connections = 0;
-	std::unique_ptr<InstanceServer> server;
+	std::unique_ptr<WindowServer> server;
 
-	FakeAegisub(agi::fs::path const& directory, int pid, std::string title) {
-		server = std::make_unique<InstanceServer>(directory, pid, "9.9", [this](InstanceServer::Call call) {
+	FakeAegisub(agi::fs::path const& directory, std::string id, std::string title) {
+		server = std::make_unique<WindowServer>(directory, std::move(id), "9.9", [this](WindowServer::Call call) {
 			std::lock_guard lock(mutex);
 			calls.push_back(std::move(call));
 		}, [this](size_t count) { connections = count; });
@@ -112,12 +112,12 @@ TEST_F(lagi_mcp_bridge, not_running) {
 	EXPECT_TRUE(Contains(answer, "No running Aegisub")) << answer;
 	EXPECT_TRUE(Contains(answer, R"("isError":true)"));
 
-	Call("list_instances");
+	Call("list_windows");
 	EXPECT_TRUE(Contains(Answer(), "No running Aegisub"));
 }
 
-TEST_F(lagi_mcp_bridge, connects_to_the_only_instance) {
-	FakeAegisub aegisub(directory, 10, "a.ass");
+TEST_F(lagi_mcp_bridge, connects_to_the_only_window) {
+	FakeAegisub aegisub(directory, "10", "a.ass");
 	int id = Call("get_status");
 	ASSERT_TRUE(WaitFor([&] { return aegisub.Calls() == 1; }));
 	EXPECT_EQ("get_status", aegisub.calls[0].tool->name);
@@ -135,7 +135,7 @@ TEST_F(lagi_mcp_bridge, connects_to_the_only_instance) {
 }
 
 TEST_F(lagi_mcp_bridge, simultaneous_calls_share_a_connection) {
-	FakeAegisub aegisub(directory, 10, "");
+	FakeAegisub aegisub(directory, "10", "");
 	int first = Call("get_status"), second = Call("get_status");
 	ASSERT_TRUE(WaitFor([&] { return aegisub.Calls() == 2; }));
 	aegisub.calls[1].finish(TextResult("second"));
@@ -147,7 +147,7 @@ TEST_F(lagi_mcp_bridge, simultaneous_calls_share_a_connection) {
 }
 
 TEST_F(lagi_mcp_bridge, large_results) {
-	FakeAegisub aegisub(directory, 10, "");
+	FakeAegisub aegisub(directory, "10", "");
 	Call("get_status");
 	ASSERT_TRUE(WaitFor([&] { return aegisub.Calls() == 1; }));
 	std::string text(5 * 1024 * 1024, 'x');
@@ -155,35 +155,35 @@ TEST_F(lagi_mcp_bridge, large_results) {
 	EXPECT_TRUE(Contains(Answer(), text));
 }
 
-TEST_F(lagi_mcp_bridge, several_instances) {
-	FakeAegisub first(directory, 10, "a.ass"), second(directory, 20, "b.ass");
+TEST_F(lagi_mcp_bridge, several_windows) {
+	FakeAegisub first(directory, "10", "a.ass"), second(directory, "20", "b.ass");
 	Call("get_status");
 	EXPECT_TRUE(Contains(Answer(), "Several Aegisub windows"));
 
-	Call("select_instance", R"({"pid":30})");
+	Call("select_window", R"({"id":"30"})");
 	EXPECT_TRUE(Contains(Answer(), R"("isError":true)"));
 
-	Call("select_instance", R"({"pid":20})");
-	EXPECT_TRUE(Contains(Answer(), "Connected to Aegisub 20: b.ass"));
+	Call("select_window", R"({"id":"20"})");
+	EXPECT_TRUE(Contains(Answer(), "Connected to window 20: b.ass"));
 
-	Call("list_instances");
+	Call("list_windows");
 	auto answer = agi::json_util::from_string(Answer());
 	json::Object& message = answer;
 	json::Object& result = message["result"];
 	json::Array& content = result["content"];
 	json::Object& block = content[0];
-	EXPECT_EQ(R"([{"compatible":true,"pid":10,"selected":false,"title":"a.ass","version":"9.9"},{"compatible":true,"pid":20,"selected":true,"title":"b.ass","version":"9.9"}])",
+	EXPECT_EQ(R"([{"compatible":true,"id":"10","selected":false,"title":"a.ass","version":"9.9"},{"compatible":true,"id":"20","selected":true,"title":"b.ass","version":"9.9"}])",
 		static_cast<json::String&>(block["text"]));
 
 	Call("get_status");
 	ASSERT_TRUE(WaitFor([&] { return second.Calls() == 1; }));
 	EXPECT_EQ(0u, first.Calls());
-	// Looking for instances leaves no connections behind
+	// Looking for windows leaves no connections behind
 	EXPECT_TRUE(WaitFor([&] { return first.connections == 0 && second.connections == 1; }));
 }
 
 TEST_F(lagi_mcp_bridge, cancel) {
-	FakeAegisub aegisub(directory, 10, "");
+	FakeAegisub aegisub(directory, "10", "");
 	int id = Call("get_status");
 	ASSERT_TRUE(WaitFor([&] { return aegisub.Calls() == 1; }));
 	EXPECT_FALSE(*aegisub.calls[0].cancelled);
@@ -192,7 +192,7 @@ TEST_F(lagi_mcp_bridge, cancel) {
 	aegisub.calls[0].finish(TextResult("too late"));
 
 	// Cancelled before it reaches Aegisub
-	id = Call("list_instances");
+	id = Call("list_windows");
 	bridge->Receive(R"({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":)" + std::to_string(id) + "}}");
 	bridge->Receive(R"({"jsonrpc":"2.0","id":"last","method":"ping"})");
 	EXPECT_TRUE(Contains(Answer(), "\"last\""));
@@ -200,8 +200,8 @@ TEST_F(lagi_mcp_bridge, cancel) {
 	EXPECT_TRUE(sent.empty());
 }
 
-TEST_F(lagi_mcp_bridge, instance_closed_during_a_call) {
-	auto aegisub = std::make_unique<FakeAegisub>(directory, 10, "");
+TEST_F(lagi_mcp_bridge, window_closed_during_a_call) {
+	auto aegisub = std::make_unique<FakeAegisub>(directory, "10", "");
 	Call("get_status");
 	ASSERT_TRUE(WaitFor([&] { return aegisub->Calls() == 1; }));
 	auto call = std::move(aegisub->calls[0]);
@@ -215,13 +215,13 @@ TEST_F(lagi_mcp_bridge, instance_closed_during_a_call) {
 	Call("get_status");
 	EXPECT_TRUE(Contains(Answer(), "No running Aegisub"));
 
-	FakeAegisub other(directory, 11, "");
+	FakeAegisub other(directory, "11", "");
 	Call("get_status");
 	EXPECT_TRUE(WaitFor([&] { return other.Calls() == 1; }));
 }
 
 TEST_F(lagi_mcp_bridge, bridge_closed_during_a_call) {
-	FakeAegisub aegisub(directory, 10, "");
+	FakeAegisub aegisub(directory, "10", "");
 	Call("get_status");
 	ASSERT_TRUE(WaitFor([&] { return aegisub.Calls() == 1; }));
 	bridge.reset();
@@ -230,34 +230,34 @@ TEST_F(lagi_mcp_bridge, bridge_closed_during_a_call) {
 	aegisub.calls[0].finish(TextResult("Nobody is listening"));
 }
 
-TEST_F(lagi_mcp_bridge, crashed_and_foreign_instances) {
+TEST_F(lagi_mcp_bridge, crashed_and_foreign_windows) {
 	boost::asio::io_context other;
 	// Closes connections without introducing itself
-	Listener stuck(other, SocketPath(directory, 5), [](std::shared_ptr<Connection>) { });
+	Listener stuck(other, SocketPath(directory, "5"), [](std::shared_ptr<Connection>) { });
 	// Speaks another version of the protocol
 	std::shared_ptr<Connection> connection;
-	Listener newer(other, SocketPath(directory, 6), [&](std::shared_ptr<Connection> accepted) {
+	Listener newer(other, SocketPath(directory, "6"), [&](std::shared_ptr<Connection> accepted) {
 		connection = std::move(accepted);
 		connection->SetHandlers([](std::string_view) { }, [] { });
-		connection->Send(R"({"hello":{"wire":999,"pid":6,"version":"99","title":"new"}})");
+		connection->Send(R"({"hello":{"wire":999,"id":"6","version":"99","title":"new"}})");
 	});
 	// Not a socket at all
-	std::ofstream(SocketPath(directory, 7)) << "file";
+	std::ofstream(SocketPath(directory, "7")) << "file";
 	std::jthread thread([&](std::stop_token stop) { while (!stop.stop_requested()) other.run_for(std::chrono::milliseconds(20)); });
 
-	EXPECT_EQ((std::vector{5, 6, 7}), ListSockets(directory));
+	EXPECT_EQ((std::vector<std::string>{"5", "6", "7"}), ListSockets(directory));
 	Call("get_status");
 	auto answer = Answer();
 	EXPECT_TRUE(Contains(answer, "different versions")) << answer;
-	Call("select_instance", R"({"pid":6})");
+	Call("select_window", R"({"id":"6"})");
 	EXPECT_TRUE(Contains(Answer(), "different versions"));
 }
 
 TEST_F(lagi_mcp_bridge, server_rejects_garbage) {
-	FakeAegisub aegisub(directory, 10, "");
+	FakeAegisub aegisub(directory, "10", "");
 	for (auto garbage : {"{nope", "[]", "{}", R"({"id":"x","tool":"get_status","arguments":{}})", R"({"id":1,"tool":"get_status"})"}) {
 		Connection::Socket socket(context);
-		socket.connect(boost::asio::local::stream_protocol::endpoint(SocketPath(directory, 10).string()));
+		socket.connect(boost::asio::local::stream_protocol::endpoint(SocketPath(directory, "10").string()));
 		auto connection = std::make_shared<Connection>(std::move(socket));
 		bool closed = false;
 		connection->SetHandlers([](std::string_view) { }, [&] { closed = true; });
@@ -267,9 +267,9 @@ TEST_F(lagi_mcp_bridge, server_rejects_garbage) {
 	EXPECT_EQ(0u, aegisub.Calls());
 }
 
-TEST_F(lagi_mcp_bridge, instance_sends_garbage) {
+TEST_F(lagi_mcp_bridge, window_sends_garbage) {
 	std::shared_ptr<Connection> connection;
-	Listener broken(context, SocketPath(directory, 5), [&](std::shared_ptr<Connection> accepted) {
+	Listener broken(context, SocketPath(directory, "5"), [&](std::shared_ptr<Connection> accepted) {
 		connection = std::move(accepted);
 		connection->SetHandlers([&](std::string_view) { connection->Send(R"({"id":1})"); }, [] { });
 		connection->Send(R"({"hello":{"wire":1}})");
@@ -280,19 +280,19 @@ TEST_F(lagi_mcp_bridge, instance_sends_garbage) {
 }
 
 TEST_F(lagi_mcp_bridge, server_checks_tools_and_arguments) {
-	FakeAegisub aegisub(directory, 10, "");
+	FakeAegisub aegisub(directory, "10", "");
 	Connection::Socket socket(context);
-	socket.connect(boost::asio::local::stream_protocol::endpoint(SocketPath(directory, 10).string()));
+	socket.connect(boost::asio::local::stream_protocol::endpoint(SocketPath(directory, "10").string()));
 	auto connection = std::make_shared<Connection>(std::move(socket));
 	std::vector<std::string> received;
 	connection->SetHandlers([&](std::string_view message) { received.emplace_back(message); }, [] { });
 	connection->Send(R"({"id":1,"tool":"nope","arguments":{}})");
-	connection->Send(R"({"id":2,"tool":"select_instance","arguments":{"pid":1}})");
+	connection->Send(R"({"id":2,"tool":"select_window","arguments":{"id":"1"}})");
 	connection->Send(R"({"id":3,"tool":"get_status","arguments":{"x":1}})");
 	ASSERT_TRUE(WaitFor([&] { return received.size() == 4; }));
-	EXPECT_TRUE(Contains(received[0], R"("hello":{"pid":10)"));
+	EXPECT_TRUE(Contains(received[0], R"("hello":{"id":"10")"));
 	EXPECT_TRUE(Contains(received[1], "doesn't have the tool nope"));
-	EXPECT_TRUE(Contains(received[2], "doesn't have the tool select_instance"));
+	EXPECT_TRUE(Contains(received[2], "doesn't have the tool select_window"));
 	EXPECT_TRUE(Contains(received[3], "Unknown argument: x"));
 	EXPECT_EQ(0u, aegisub.Calls());
 	connection->Close();
@@ -302,30 +302,30 @@ TEST_F(lagi_mcp_bridge, server_checks_tools_and_arguments) {
 TEST_F(lagi_mcp_bridge, socket_is_private) {
 	std::filesystem::create_directories(directory);
 	std::filesystem::permissions(directory, std::filesystem::perms::all);
-	FakeAegisub aegisub(directory, 10, "");
+	FakeAegisub aegisub(directory, "10", "");
 	using std::filesystem::perms;
 	EXPECT_EQ(perms::owner_all, std::filesystem::status(directory).permissions());
-	EXPECT_EQ(perms::owner_read | perms::owner_write, std::filesystem::status(SocketPath(directory, 10)).permissions());
+	EXPECT_EQ(perms::owner_read | perms::owner_write, std::filesystem::status(SocketPath(directory, "10")).permissions());
 }
 #endif
 
 TEST_F(lagi_mcp_bridge, stale_sockets_are_removed) {
 	std::filesystem::create_directories(directory);
-	auto crash = [&](int pid) {
+	auto crash = [&](const char *id) {
 		boost::asio::local::stream_protocol::acceptor acceptor(context);
 		acceptor.open();
-		acceptor.bind(boost::asio::local::stream_protocol::endpoint(SocketPath(directory, pid).string()));
+		acceptor.bind(boost::asio::local::stream_protocol::endpoint(SocketPath(directory, id).string()));
 	};
-	crash(1);
-	crash(2);
-	std::filesystem::last_write_time(SocketPath(directory, 1), std::filesystem::file_time_type::clock::now() - std::chrono::hours(1));
-	FakeAegisub aegisub(directory, 10, "");
+	crash("1");
+	crash("2");
+	std::filesystem::last_write_time(SocketPath(directory, "1"), std::filesystem::file_time_type::clock::now() - std::chrono::hours(1));
+	FakeAegisub aegisub(directory, "10", "");
 	// The recent one may belong to an Aegisub which is starting
-	EXPECT_EQ((std::vector{2, 10}), ListSockets(directory));
+	EXPECT_EQ((std::vector<std::string>{"2", "10"}), ListSockets(directory));
 	Call("get_status");
 	EXPECT_TRUE(WaitFor([&] { return aegisub.Calls() == 1; }));
 }
 
 TEST_F(lagi_mcp_bridge, path_too_long_for_a_socket) {
-	EXPECT_THROW(InstanceServer(directory/std::string(120, 'a'), 1, "", nullptr), agi::EnvironmentError);
+	EXPECT_THROW(WindowServer(directory/std::string(120, 'a'), "1", "", nullptr), agi::EnvironmentError);
 }

@@ -35,8 +35,8 @@ namespace agi::mcp {
 
 class Connection;
 
-/// What the MCP client talks to. It finds the running Aegisubs, connects to
-/// one of them when needed and passes the tool calls on to it.
+/// What the MCP client talks to. It finds the Aegisub windows, connects to one
+/// of them when needed and passes the tool calls on to it.
 ///
 /// Everything happens in the thread running the io_context.
 class Bridge final {
@@ -51,39 +51,39 @@ public:
 	void Receive(std::string_view message) { session.Receive(message); }
 
 private:
-	/// An Aegisub which has introduced itself
-	struct Instance {
+	/// An Aegisub window which has introduced itself
+	struct Window {
 		std::shared_ptr<Connection> connection;
-		int pid;
+		std::string id;
 		std::string version;
 		std::string title;
 		/// Speaks the same version of the protocol as this bridge
-		bool compatible;
+		bool compatible = false;
 	};
 
 	boost::asio::io_context& context;
 	fs::path directory;
 	Session session;
 
-	/// The Aegisub in use. The connection is null if there is none.
-	Instance current{};
-	/// The Aegisub in use was closed, and the client hasn't looked at what
+	/// The window in use. The connection is null if there is none.
+	Window current;
+	/// The window in use was closed, and the client hasn't looked at what
 	/// has replaced it yet
 	bool lost = false;
 
 	void Call(ToolCall call);
 	void Cancel(int64_t call);
-	void ListInstances(int64_t call);
-	void SelectInstance(int64_t call, int pid);
+	void ListWindows(int64_t call);
+	void SelectWindow(int64_t call, std::string const& id);
 
-	/// Connect to each running Aegisub, then pass them on
-	void FindInstances(std::function<void (std::vector<Instance>)> callback);
-	void Use(Instance instance);
+	/// Connect to each window, then pass them on
+	void FindWindows(std::function<void (std::vector<Window>)> callback);
+	void Use(Window window);
 	void Forward(ToolCall const& call);
-	void ReceiveFromInstance(std::string_view message);
-	void InstanceClosed();
+	void ReceiveFromWindow(std::string_view message);
+	void WindowClosed();
 
-	/// Calls passed on to the current instance
+	/// Calls passed on to the current window
 	std::vector<int64_t> forwarded;
 };
 

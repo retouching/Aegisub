@@ -99,11 +99,11 @@ TEST_F(lagi_mcp_session, nothing_answers_notifications_and_responses) {
 }
 
 TEST_F(lagi_mcp_session, call_and_finish) {
-	session.Receive(R"({"jsonrpc":"2.0","id":"x","method":"tools/call","params":{"name":"select_instance","arguments":{"pid":5}}})");
+	session.Receive(R"({"jsonrpc":"2.0","id":"x","method":"tools/call","params":{"name":"select_window","arguments":{"id":"5"}}})");
 	ASSERT_EQ(1u, calls.size());
 	EXPECT_TRUE(sent.empty());
-	EXPECT_EQ("select_instance", calls[0].tool->name);
-	EXPECT_EQ(R"({"pid":5})", agi::json_util::to_line(calls[0].arguments));
+	EXPECT_EQ("select_window", calls[0].tool->name);
+	EXPECT_EQ(R"({"id":"5"})", agi::json_util::to_line(calls[0].arguments));
 	EXPECT_TRUE(session.IsPending(calls[0].id));
 
 	session.Finish(calls[0].id, TextResult("done"));
@@ -114,9 +114,9 @@ TEST_F(lagi_mcp_session, call_and_finish) {
 }
 
 TEST_F(lagi_mcp_session, the_model_sees_invalid_arguments) {
-	auto answer = Ask(R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"select_instance","arguments":{}}})");
+	auto answer = Ask(R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"select_window","arguments":{}}})");
 	EXPECT_TRUE(Contains(answer, R"("isError":true)"));
-	EXPECT_TRUE(Contains(answer, "Missing argument: pid"));
+	EXPECT_TRUE(Contains(answer, "Missing argument: id"));
 	EXPECT_TRUE(calls.empty());
 }
 

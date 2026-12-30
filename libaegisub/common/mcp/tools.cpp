@@ -54,15 +54,15 @@ Tool BridgeTool(const char *name, const char *description, const char *propertie
 std::vector<Tool> MakeTools() {
 	std::vector<Tool> tools;
 
-	tools.push_back(BridgeTool("list_instances",
-		"List the running Aegisub windows that accept connections, with the process ID and the open script of each. "
-		"Only needed when several are running: with a single one, the other tools connect to it by themselves.",
+	tools.push_back(BridgeTool("list_windows",
+		"List the open Aegisub windows that accept connections, with the ID and the open script of each. "
+		"Only needed when there are several: with a single one, the other tools connect to it by themselves.",
 		"{}"));
 
-	tools.push_back(BridgeTool("select_instance",
-		"Choose which running Aegisub the other tools act on.",
-		R"({"pid": {"type": "integer", "description": "Process ID, from list_instances"}})",
-		{"pid"}));
+	tools.push_back(BridgeTool("select_window",
+		"Choose which Aegisub window the other tools act on.",
+		R"({"id": {"type": "string", "description": "ID from list_windows"}})",
+		{"id"}));
 
 	tools.push_back(AppTool(ReadOnly, "get_status",
 		"Get the state of Aegisub: the open script, video and audio files, the video's resolution and frame rate, "

@@ -18,12 +18,14 @@
 /// @brief Connection between Aegisub and the MCP bridge
 /// @ingroup libaegisub
 ///
-/// Each Aegisub which accepts MCP connections listens on a Unix domain socket
-/// named after its process ID, in a directory only the user has access to.
+/// Each Aegisub window which accepts MCP connections has a Unix domain socket,
+/// in a directory only the user has access to. The socket is named after the
+/// window's ID: the process ID, followed by a number if the process has
+/// several windows, such as 123 and 123-2.
 /// Both ends send JSON objects, one per line:
 ///
 /// - Aegisub first introduces itself:
-///   {"hello": {"wire": 1, "pid": 123, "version": "...", "title": "..."}}
+///   {"hello": {"wire": 1, "id": "123", "version": "...", "title": "..."}}
 /// - The bridge calls a tool: {"id": 1, "tool": "...", "arguments": {...}}
 /// - Aegisub may report progress:
 ///   {"id": 1, "progress": 5.0, "total": 10.0, "message": "..."}
@@ -56,11 +58,11 @@ constexpr size_t MaxMessageSize = 64 * 1024 * 1024;
 /// AEGISUB_MCP_DIR replaces it, to keep tests away from the user's Aegisub.
 fs::path SocketDirectory();
 
-/// Socket of an Aegisub given its process ID
-fs::path SocketPath(fs::path const& directory, int pid);
+/// Socket of the window with the given ID
+fs::path SocketPath(fs::path const& directory, std::string const& id);
 
-/// Process IDs which have a socket. Some may be from an Aegisub which crashed.
-std::vector<int> ListSockets(fs::path const& directory);
+/// IDs which have a socket. Some may be from an Aegisub which crashed.
+std::vector<std::string> ListSockets(fs::path const& directory);
 
 /// One end of a connection.
 ///

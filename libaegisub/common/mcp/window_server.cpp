@@ -14,7 +14,7 @@
 //
 // Aegisub Project http://www.aegisub.org/
 
-#include "libaegisub/mcp/instance_server.h"
+#include "libaegisub/mcp/window_server.h"
 
 #include "libaegisub/json.h"
 #include "libaegisub/mcp/local_socket.h"
@@ -50,8 +50,8 @@ struct Client {
 };
 }
 
-struct InstanceServer::Impl : std::enable_shared_from_this<InstanceServer::Impl> {
-	int pid;
+struct WindowServer::Impl : std::enable_shared_from_this<WindowServer::Impl> {
+	std::string id;
 	std::string version;
 	std::string title;
 	Handler handler;
@@ -76,7 +76,7 @@ struct InstanceServer::Impl : std::enable_shared_from_this<InstanceServer::Impl>
 
 		json::Object hello;
 		hello["wire"] = WireVersion;
-		hello["pid"] = pid;
+		hello["id"] = id;
 		hello["version"] = version;
 		hello["title"] = title;
 		json::Object message;
@@ -158,14 +158,14 @@ struct InstanceServer::Impl : std::enable_shared_from_this<InstanceServer::Impl>
 	}
 };
 
-InstanceServer::InstanceServer(fs::path const& directory, int pid, std::string version, Handler handler, ConnectionsHandler on_connections)
+WindowServer::WindowServer(fs::path const& directory, std::string id, std::string version, Handler handler, ConnectionsHandler on_connections)
 : impl(std::make_shared<Impl>())
 {
-	impl->pid = pid;
+	impl->id = std::move(id);
 	impl->version = std::move(version);
 	impl->handler = std::move(handler);
 	impl->on_connections = std::move(on_connections);
-	impl->listener = std::make_unique<Listener>(impl->context, SocketPath(directory, pid),
+	impl->listener = std::make_unique<Listener>(impl->context, SocketPath(directory, impl->id),
 		[impl = impl.get()](std::shared_ptr<Connection> connection) { impl->Accept(std::move(connection)); });
 	impl->thread = std::thread([impl = impl.get()] {
 		util::SetThreadName("MCP Server");
@@ -173,7 +173,7 @@ InstanceServer::InstanceServer(fs::path const& directory, int pid, std::string v
 	});
 }
 
-InstanceServer::~InstanceServer() {
+WindowServer::~WindowServer() {
 	boost::asio::post(impl->context, [impl = impl.get()] {
 		impl->on_connections = nullptr;
 		impl->listener.reset();
@@ -184,7 +184,7 @@ InstanceServer::~InstanceServer() {
 	impl->thread.join();
 }
 
-void InstanceServer::SetTitle(std::string title) {
+void WindowServer::SetTitle(std::string title) {
 	boost::asio::post(impl->context, [impl = impl.get(), title = std::move(title)]() mutable {
 		impl->title = std::move(title);
 	});
