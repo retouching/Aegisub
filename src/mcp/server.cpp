@@ -38,6 +38,7 @@
 #include <libaegisub/mcp/tools.h>
 #include <libaegisub/mcp/window_server.h>
 
+#include <algorithm>
 #include <chrono>
 #include <deque>
 #include <wx/timer.h>
@@ -133,8 +134,11 @@ struct Server::Impl final : std::enable_shared_from_this<Impl> {
 			c->subsController->AddFileSaveListener(&Impl::UpdateTitle, this),
 		});
 
-		const int widths[] = { -1, -1, c->frame->FromDIP(120) };
-		c->frame->GetStatusBar()->SetFieldsCount(3, widths);
+		auto bar = c->frame->GetStatusBar();
+		// The grip to resize the window covers the end of the last field
+		int width = std::max(bar->GetTextExtent(_("MCP: connected")).x, bar->GetTextExtent(_("MCP: ready")).x) + c->frame->FromDIP(40);
+		const int widths[] = { -1, -1, width };
+		bar->SetFieldsCount(3, widths);
 		ShowStatus(0);
 	}
 
