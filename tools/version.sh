@@ -57,6 +57,7 @@ installer_version='0.0.0'
 resource_version='0, 0, 0'
 if test x$git_version_str != x; then
   git_version_str="${git_version_str##v}"
+  build_label="v${git_version_str}"
   tagged_release=1
   if [ $(echo $git_version_str | grep '^[0-9]\.[0-9]\.[0-9]$') ]; then
     installer_version=$git_version_str
@@ -74,6 +75,7 @@ else
   git_hash=$(git rev-parse --short HEAD)
 
   git_version_str="${git_revision}-${git_branch}-${git_hash}"
+  build_label="${git_hash}"
   tagged_release=0
 fi
 
@@ -82,6 +84,7 @@ build_date="$(date "+%Y-%m-%d %H:%M %Z")"
 new_version_h="\
 #define BUILD_GIT_VERSION_NUMBER ${git_revision}
 #define BUILD_GIT_VERSION_STRING \"${git_version_str}\"
+#define BUILD_LABEL \"${build_label}\"
 #define TAGGED_RELEASE ${tagged_release}
 #define INSTALLER_VERSION \"${installer_version}\"
 #define RESOURCE_BASE_VERSION ${resource_version}"

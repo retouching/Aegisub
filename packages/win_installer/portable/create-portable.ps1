@@ -9,11 +9,7 @@ param (
     [string]$SourceRoot,
     [Parameter(Position = 2)]
     [ValidateSet('x64', 'arm64')]
-    [string]$Architecture = 'x64',
-    # File name of the zip, without its extension
-    [Parameter(Position = 3, Mandatory = $true)]
-    [ValidateNotNullOrEmpty()]
-    [string]$PackageName
+    [string]$Architecture = 'x64'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -45,7 +41,14 @@ Write-Host "SOURCE_ROOT=$SourceRoot"
 $InstallerDir = Join-Path $BuildRoot "install"
 $InstallerDepsDir = Join-Path $BuildRoot "installer-deps"
 $PortableOutputDir = Join-Path $BuildRoot "aegisub-portable"
-$PortableZipPath = Join-Path $BuildRoot "$PackageName.zip"
+$GitVersionHeader = Join-Path $BuildRoot 'git_version.h'
+$LabelMatch = Select-String -Path $GitVersionHeader -Pattern '^#define BUILD_LABEL "(.+)"$' | Select-Object -First 1
+if (-not $LabelMatch) {
+    throw "Could not read BUILD_LABEL from $GitVersionHeader"
+}
+$Label = $LabelMatch.Matches[0].Groups[1].Value
+$PackageArch = if ($Architecture -eq 'x64') { 'x86_64' } else { $Architecture }
+$PortableZipPath = Join-Path $BuildRoot "Aegisub.Sakiko.Edition.$Label.Win.$PackageArch.zip"
 
 Write-Step 'Removing previous output'
 Remove-Item -LiteralPath $PortableOutputDir -Force -Recurse -ErrorAction SilentlyContinue

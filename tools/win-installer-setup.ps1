@@ -10,10 +10,6 @@ param (
   [Parameter(Position = 2)]
   [ValidateSet('x64', 'arm64')]
   [string]$Architecture = 'x64',
-  # File name of the installer, without its extension
-  [Parameter(Position = 3, Mandatory = $true)]
-  [ValidateNotNullOrEmpty()]
-  [string]$PackageName,
   [ValidateNotNullOrEmpty()]
   [string]$DepCtrlVersion = "0.8.1",
   # Skip compiling translations, to package without a Meson build tree
@@ -30,7 +26,6 @@ if (!(Test-Path $DepsDir)) {
 
 $Env:BUILD_ROOT = $BuildRoot
 $Env:SOURCE_ROOT = $SourceRoot
-$Env:PACKAGE_NAME = $PackageName
 
 $GitHeaders = @{}
 if (Test-Path 'Env:GITHUB_TOKEN') {

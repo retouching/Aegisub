@@ -47,8 +47,15 @@
 	#define BUILD_CREDIT_SUFFIX ""
 #endif
 
-const char *GetAegisubEditionName() {
-	return "Aegisub Sakiko Edition";
+// The version of a release, or the commit of any other build
+#if TAGGED_RELEASE
+	#define BUILD_NAME "Aegisub - Sakiko Edition " BUILD_LABEL
+#else
+	#define BUILD_NAME "Aegisub - Sakiko Edition [" BUILD_LABEL "]"
+#endif
+
+const char *GetAegisubName() {
+	return BUILD_NAME DEBUG_SUFFIX;
 }
 
 const char *GetAegisubLongVersionString() {

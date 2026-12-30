@@ -259,7 +259,7 @@ void FrameMain::UpdateTitle() {
 	newTitle << context->subsController->Filename().filename().wstring();
 
 #ifndef __WXMAC__
-	newTitle << " - " << GetAegisubEditionName() << " " << GetAegisubLongVersionString();
+	newTitle << " - " << GetAegisubName();
 #endif
 
 #if defined(__WXMAC__)

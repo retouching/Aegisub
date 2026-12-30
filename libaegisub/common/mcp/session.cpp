@@ -143,7 +143,7 @@ void Session::Initialize(std::string const& id, json::Object const& params) {
 
 	json::Object info;
 	info["name"] = "aegisub";
-	info["title"] = "Aegisub Sakiko Edition";
+	info["title"] = "Aegisub - Sakiko Edition";
 	info["version"] = version;
 
 	json::Object result;

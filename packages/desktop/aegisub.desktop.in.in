@@ -1,7 +1,7 @@
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=Aegisub Sakiko Edition
+Name=Aegisub - Sakiko Edition
 GenericName=Subtitle Editor
 Comment=Create and edit subtitles for film and videos.
 Exec=@AEGISUB_COMMAND@ %f

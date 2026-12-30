@@ -1,7 +1,9 @@
 #ifdef ARM64
 #define ARCH "arm64"
+#define PACKAGE_ARCH "arm64"
 #else
 #define ARCH "x64"
+#define PACKAGE_ARCH "x86_64"
 #endif
 
 #include "fragment_setupbase.iss"

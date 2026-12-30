@@ -6,7 +6,7 @@ Name:           aegisub-sakiko
 Version:        %(meson introspect --projectinfo %{builddir_meson} | python3 -c 'import json, sys; print(json.load(sys.stdin)["version"])')
 # The version string is <revision>-<branch>-<commit>, and a release can't contain dashes
 Release:        %(awk -F'"' '/BUILD_GIT_VERSION_STRING/ { print $2 }' %{builddir_meson}/git_version.h | tr -- - .)
-Summary:        Aegisub Sakiko Edition, a subtitle editor
+Summary:        Subtitle editor, Sakiko Edition
 License:        BSD-3-Clause AND ISC AND MIT
 URL:            https://aegisub.org/
 Requires:       hicolor-icon-theme

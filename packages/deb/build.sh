@@ -2,12 +2,13 @@
 # Make a Debian package of an already compiled build directory, configured with
 # --prefix=/usr. The package is written to the build directory.
 #
-# Usage: build.sh build_directory source_directory package_name
+# Usage: build.sh build_directory source_directory
 set -eu
 
 builddir=$1
 srcdir=$2
-output=$1/$3.deb
+label=$(sed -n 's/^#define BUILD_LABEL "\(.*\)"$/\1/p' "$builddir/git_version.h")
+output=$builddir/Aegisub.Sakiko.Edition.$label.Linux.$(uname -m).deb
 work=$builddir/deb
 root=$work/root
 
@@ -28,7 +29,7 @@ cat > "$root/DEBIAN/control" << END
 Package: aegisub-sakiko
 Version: $version-$revision
 Architecture: $(dpkg --print-architecture)
-Maintainer: Aegisub Sakiko Edition
+Maintainer: Aegisub - Sakiko Edition
 Installed-Size: $(du -sk "$root/usr" | cut -f1)
 Depends: $depends, hicolor-icon-theme
 Provides: aegisub
@@ -37,7 +38,7 @@ Replaces: aegisub, aegisub-l10n
 Section: video
 Priority: optional
 Homepage: https://aegisub.org/
-Description: Aegisub Sakiko Edition, a subtitle editor
+Description: Subtitle editor, Sakiko Edition
  Aegisub is a tool for creating and modifying subtitles. This is a custom build
  that replaces the regular Aegisub package.
 END

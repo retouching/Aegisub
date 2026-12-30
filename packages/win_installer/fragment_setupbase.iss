@@ -1,17 +1,23 @@
 #define CURRENT_YEAR GetDateTimeString('yyyy', '', '');
 #define BUILD_ROOT GetEnv('BUILD_ROOT')
 #define SOURCE_ROOT GetEnv('SOURCE_ROOT')
-#define PACKAGE_NAME GetEnv('PACKAGE_NAME')
 #define INSTALLER_DIR SOURCE_ROOT + "\packages\win_installer"
 #define DEPS_DIR BUILD_ROOT + "\installer-deps"
 
 #include BUILD_ROOT + "\git_version.h"
 
+; The version of a release, or the commit of any other build
+#if TAGGED_RELEASE
+#define FULL_NAME "Aegisub - Sakiko Edition " + BUILD_LABEL
+#else
+#define FULL_NAME "Aegisub - Sakiko Edition [" + BUILD_LABEL + "]"
+#endif
+
 [Setup]
-AppName=Aegisub Sakiko Edition
-AppVerName=Aegisub Sakiko Edition {#BUILD_GIT_VERSION_STRING}
+AppName=Aegisub - Sakiko Edition
+AppVerName={#FULL_NAME}
 AppVersion={#INSTALLER_VERSION}
-AppPublisher=Aegisub Sakiko Edition
+AppPublisher=Aegisub - Sakiko Edition
 AppPublisherURL=http://aegisub.org/
 AppCopyright=2005-{#CURRENT_YEAR} The Aegisub Team
 VersionInfoVersion={#INSTALLER_VERSION}
@@ -35,8 +41,8 @@ UninstallDisplayIcon={app}\aegisub.exe
 WizardImageFile={#INSTALLER_DIR}\welcome-large.bmp
 WizardSmallImageFile={#INSTALLER_DIR}\aegisub-large.bmp
 
-OutputBaseFilename={#PACKAGE_NAME}
-VersionInfoDescription=Aegisub Sakiko Edition {#BUILD_GIT_VERSION_STRING}
+OutputBaseFilename=Aegisub.Sakiko.Edition.{#BUILD_LABEL}.Win.{#PACKAGE_ARCH}
+VersionInfoDescription={#FULL_NAME}
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
