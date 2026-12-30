@@ -1,0 +1,53 @@
+name: Report a problem
+description: Something which doesn't work in this edition.
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is it about?
+      options:
+        - The connection with an assistant
+        - Something an assistant did, or couldn't do
+        - Tracking
+        - The installation
+        - Something else in Aegisub
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happens?
+      description: What you did, what you expected and what you saw. For an assistant, copy what you asked and what it answered.
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: Pictures or subtitles
+      description: Drag them here. For tracking, a picture of the first wrong frame helps most.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: It is in the title of the window.
+      placeholder: Aegisub - Sakiko Edition v3.5.1
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Where does it run?
+      options:
+        - Windows, installed
+        - Windows, portable
+        - Fedora
+        - Debian or Ubuntu
+        - Another system
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: From Help > Log window. Remove what you don't want to show, such as the names of your files.
+      render: text

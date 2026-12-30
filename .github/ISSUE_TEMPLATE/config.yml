@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: How to connect an assistant
+    url: https://github.com/retouching/Aegisub/blob/sakiko-edition/docs/assistants.md
+    about: Setup for Claude Code, Codex and Claude Desktop, and what to do when nothing answers.
+  - name: The manual of Aegisub
+    url: https://aegisub.org/docs/latest/main_page
+    about: For questions about subtitles, styles, override tags and scripts.
