@@ -14,7 +14,7 @@
 //
 // Aegisub Project http://www.aegisub.org/
 
-#include "font_file_lister.h"
+#include "font_collection.h"
 
 #include "compat.h"
 #include "dialog_manager.h"
@@ -27,7 +27,6 @@
 #include "value_event.h"
 
 #include <libaegisub/dispatch.h>
-#include <libaegisub/format_path.h>
 #include <libaegisub/fs.h>
 #include <libaegisub/path.h>
 
@@ -43,22 +42,12 @@
 #include <wx/stattext.h>
 #include <wx/stc/stc.h>
 #include <wx/textctrl.h>
-#include <wx/wfstream.h>
-#include <wx/zipstrm.h>
 
 namespace {
-enum class FcMode {
-	CheckFontsOnly = 0,
-	CopyToFolder = 1,
-	CopyToScriptFolder = 2,
-	CopyToZip = 3,
-	SymlinkToFolder = 4
-};
-
 class DialogFontsCollector final : public wxDialog {
 	AssFile *subs;
 	agi::Path &path;
-	FcMode mode = FcMode::CheckFontsOnly;
+	FontCollectionMode mode = FontCollectionMode::CheckFontsOnly;
 
 	wxStyledTextCtrl *collection_log;
 	wxButton *close_btn;
@@ -87,137 +76,11 @@ using color_str_pair = std::pair<int, wxString>;
 wxDEFINE_EVENT(EVT_ADD_TEXT, ValueEvent<color_str_pair>);
 wxDEFINE_EVENT(EVT_COLLECTION_DONE, wxThreadEvent);
 
-void FontsCollectorThread(AssFile *subs, agi::fs::path const& destination, FcMode oper, wxEvtHandler *collector) {
+void FontsCollectorThread(AssFile *subs, agi::fs::path const& destination, FontCollectionMode oper, wxEvtHandler *collector) {
 	agi::dispatch::Background().Async([=]{
-		auto AppendText = [&](wxString text, int colour) {
+		CollectFonts(subs, oper, destination, [&](wxString text, int colour) {
 			collector->AddPendingEvent(ValueEvent<color_str_pair>(EVT_ADD_TEXT, -1, {colour, text.Clone()}));
-		};
-
-		std::vector<agi::fs::path> paths;
-		try {
-			paths = FontCollector(AppendText).GetFontPaths(subs);
-		}
-		catch (agi::EnvironmentError const& err) {
-			AppendText(fmt_tl("* An error occurred when enumerating the used fonts: %s.\n", err.GetMessage()), 2);
-		}
-
-		if (paths.empty()) {
-			collector->AddPendingEvent(wxThreadEvent(EVT_COLLECTION_DONE));
-			return;
-		}
-
-		// Copy fonts
-		switch (oper) {
-			case FcMode::CheckFontsOnly:
-				collector->AddPendingEvent(wxThreadEvent(EVT_COLLECTION_DONE));
-				return;
-			case FcMode::SymlinkToFolder:
-				AppendText(_("Symlinking fonts to folder...\n"), 0);
-				break;
-			case FcMode::CopyToScriptFolder:
-			case FcMode::CopyToFolder:
-				AppendText(_("Copying fonts to folder...\n"), 0);
-				break;
-			case FcMode::CopyToZip:
-				AppendText(_("Copying fonts to archive...\n"), 0);
-				break;
-		}
-
-		// Open zip stream if saving to compressed archive
-		std::unique_ptr<wxFFileOutputStream> out;
-		std::unique_ptr<wxZipOutputStream> zip;
-		if (oper == FcMode::CopyToZip) {
-			try {
-				agi::fs::CreateDirectory(destination.parent_path());
-			}
-			catch (agi::fs::FileSystemError const& e) {
-				AppendText(fmt_tl("* Failed to create directory '%s': %s.\n",
-					destination.parent_path().wstring(), to_wx(e.GetMessage())), 2);
-				collector->AddPendingEvent(wxThreadEvent(EVT_COLLECTION_DONE));
-				return;
-			}
-
-			out = std::make_unique<wxFFileOutputStream>(destination.wstring());
-			if (out->IsOk())
-				zip = std::make_unique<wxZipOutputStream>(*out);
-
-			if (!out->IsOk() || !zip || !zip->IsOk()) {
-				AppendText(fmt_tl("* Failed to open %s.\n", destination), 2);
-				collector->AddPendingEvent(wxThreadEvent(EVT_COLLECTION_DONE));
-				return;
-			}
-		}
-
-		int64_t total_size = 0;
-		bool allOk = true;
-		for (auto path : paths) {
-			path.make_preferred();
-
-			int ret = 0;
-			total_size += agi::fs::Size(path);
-
-			switch (oper) {
-				case FcMode::SymlinkToFolder:
-				case FcMode::CopyToScriptFolder:
-				case FcMode::CopyToFolder: {
-					auto dest = destination/path.filename();
-					if (agi::fs::FileExists(dest))
-						ret = 2;
-#ifndef _WIN32
-					else if (oper == FcMode::SymlinkToFolder) {
-						// returns 0 on success, -1 on error...
-						if (symlink(path.c_str(), dest.c_str()))
-							ret = 0;
-						else
-							ret = 3;
-					}
-#endif
-					else {
-						try {
-							agi::fs::Copy(path, dest);
-							ret = true;
-						}
-						catch (...) {
-							ret = false;
-						}
-					}
-				}
-				break;
-
-				case FcMode::CopyToZip: {
-					wxFFileInputStream in(path.wstring());
-					if (!in.IsOk())
-						ret = false;
-					else {
-						ret = zip->PutNextEntry(path.filename().wstring());
-						zip->Write(in);
-					}
-				}
-				default: break;
-			}
-
-			if (ret == 1)
-				AppendText(fmt_tl("* Copied %s.\n", path), 1);
-			else if (ret == 2)
-				AppendText(fmt_tl("* %s already exists on destination.\n", path.filename()), 3);
-			else if (ret == 3)
-				AppendText(fmt_tl("* Symlinked %s.\n", path), 1);
-			else {
-				AppendText(fmt_tl("* Failed to copy %s.\n", path), 2);
-				allOk = false;
-			}
-		}
-
-		if (allOk)
-			AppendText(_("Done. All fonts copied."), 1);
-		else
-			AppendText(_("Done. Some fonts could not be copied."), 2);
-
-		if (total_size > 32 * 1024 * 1024)
-			AppendText(_("\nOver 32 MB of fonts were copied. Some of the fonts may not be loaded by the player if they are all attached to a Matroska file."), 2);
-
-		AppendText("\n", 0);
-
+		});
 		collector->AddPendingEvent(wxThreadEvent(EVT_COLLECTION_DONE));
 	});
 }
@@ -239,7 +102,7 @@ DialogFontsCollector::DialogFontsCollector(agi::Context *c)
 #endif
 	};
 
-	mode = static_cast<FcMode>(mid<int>(0, OPT_GET("Tool/Fonts Collector/Action")->GetInt(), std::size(modes)));
+	mode = static_cast<FontCollectionMode>(mid<int>(0, OPT_GET("Tool/Fonts Collector/Action")->GetInt(), std::size(modes)));
 	collection_mode = new wxRadioBox(this, -1, _("Action"), wxDefaultPosition, wxDefaultSize, std::size(modes), modes, 1);
 	collection_mode->SetSelection(static_cast<int>(mode));
 
@@ -303,11 +166,11 @@ void DialogFontsCollector::OnStart(wxCommandEvent &) {
 	collection_log->SetReadOnly(true);
 
 	agi::fs::path dest_path;
-	if (mode != FcMode::CheckFontsOnly) {
-		auto dest = mode == FcMode::CopyToScriptFolder ? "?script/" : from_wx(dest_ctrl->GetValue());
+	if (mode != FontCollectionMode::CheckFontsOnly) {
+		auto dest = mode == FontCollectionMode::CopyToScriptFolder ? "?script/" : from_wx(dest_ctrl->GetValue());
 		dest_path = path.Decode(dest);
 
-		if (mode != FcMode::CopyToZip) {
+		if (mode != FontCollectionMode::CopyToZip) {
 			if (agi::fs::FileExists(dest_path))
 				wxMessageBox(_("Invalid destination."), _("Error"), wxOK | wxICON_ERROR | wxCENTER, this);
 			try {
@@ -340,7 +203,7 @@ void DialogFontsCollector::OnStart(wxCommandEvent &) {
 
 void DialogFontsCollector::OnBrowse(wxCommandEvent &) {
 	wxString dest;
-	if (mode == FcMode::CopyToZip) {
+	if (mode == FontCollectionMode::CopyToZip) {
 		dest = wxFileSelector(
 			_("Select archive file name"),
 			dest_ctrl->GetValue(),
@@ -357,14 +220,14 @@ void DialogFontsCollector::OnBrowse(wxCommandEvent &) {
 
 void DialogFontsCollector::OnRadio(wxCommandEvent &evt) {
 	OPT_SET("Tool/Fonts Collector/Action")->SetInt(evt.GetInt());
-	mode = static_cast<FcMode>(evt.GetInt());
+	mode = static_cast<FontCollectionMode>(evt.GetInt());
 	UpdateControls();
 }
 
 void DialogFontsCollector::UpdateControls() {
 	wxString dst = dest_ctrl->GetValue();
 
-	if (mode == FcMode::CheckFontsOnly || mode == FcMode::CopyToScriptFolder) {
+	if (mode == FontCollectionMode::CheckFontsOnly || mode == FontCollectionMode::CopyToScriptFolder) {
 		dest_ctrl->Enable(false);
 		dest_browse_button->Enable(false);
 		dest_label->Enable(false);
@@ -375,7 +238,7 @@ void DialogFontsCollector::UpdateControls() {
 		dest_browse_button->Enable(true);
 		dest_label->Enable(true);
 
-		if (mode == FcMode::CopyToFolder || mode == FcMode::SymlinkToFolder) {
+		if (mode == FontCollectionMode::CopyToFolder || mode == FontCollectionMode::SymlinkToFolder) {
 			dest_label->SetLabel(_("Choose the folder where the fonts will be collected to. It will be created if it doesn't exist."));
 
 			// Remove filename from browse box
