@@ -36,6 +36,7 @@
 #include <libaegisub/string.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 
@@ -87,29 +88,43 @@ struct State {
 		return {};
 	}
 
+	/// Get this state, part of the way to another one
+	State Towards(State const& other, double progress) const {
+		State ret;
+		for (auto member : {&State::scale_x, &State::scale_y, &State::rotation_x, &State::rotation_y, &State::rotation_z, &State::shear_x,
+			&State::shear_y, &State::border_x, &State::border_y, &State::shadow_x, &State::shadow_y, &State::blur})
+			ret.*member = this->*member + (other.*member - this->*member) * progress;
+		return ret;
+	}
+
 	/// Get the tags to go from another state to this one
-	std::string Changes(State const& from) const {
+	/// @param last What this one becomes until the end of an animation
+	/// @param last_from What the other one becomes
+	/// @param[out] animated Tags to put in a \t for this
+	std::string Changes(State const& from, State const& last, State const& last_from, std::string& animated) const {
 		std::string ret;
-		auto add = [&](const char *name, double value, double old, int decimals = 2) {
-			auto text = FormatNumber(value, decimals);
-			if (text != FormatNumber(old, decimals)) agi::AppendStr(ret, name, text);
+		auto add = [&](const char *name, double State::*value, int decimals = 2) {
+			auto text = FormatNumber(this->*value, decimals), later = FormatNumber(last.*value, decimals);
+			if (text != FormatNumber(from.*value, decimals) || later != FormatNumber(last_from.*value, decimals)) agi::AppendStr(ret, name, text);
+			else return;
+			if (text != later) agi::AppendStr(animated, name, later);
 		};
 		auto add_both = [&](const char *both, const char *x, const char *y, double State::*value_x, double State::*value_y) {
-			if (FormatNumber(this->*value_x) == FormatNumber(this->*value_y) && FormatNumber(from.*value_x) == FormatNumber(from.*value_y))
-				return add(both, this->*value_x, from.*value_x);
-			add(x, this->*value_x, from.*value_x);
-			add(y, this->*value_y, from.*value_y);
+			auto same = [&](State const& state) { return FormatNumber(state.*value_x) == FormatNumber(state.*value_y); };
+			if (same(*this) && same(from) && same(last) && same(last_from)) return add(both, value_x);
+			add(x, value_x);
+			add(y, value_y);
 		};
-		add("\\fscx", scale_x, from.scale_x);
-		add("\\fscy", scale_y, from.scale_y);
-		add("\\frz", rotation_z, from.rotation_z, 3);
-		add("\\frx", rotation_x, from.rotation_x, 3);
-		add("\\fry", rotation_y, from.rotation_y, 3);
-		add("\\fax", shear_x, from.shear_x, 5);
-		add("\\fay", shear_y, from.shear_y, 5);
+		add("\\fscx", &State::scale_x);
+		add("\\fscy", &State::scale_y);
+		add("\\frz", &State::rotation_z, 3);
+		add("\\frx", &State::rotation_x, 3);
+		add("\\fry", &State::rotation_y, 3);
+		add("\\fax", &State::shear_x, 5);
+		add("\\fay", &State::shear_y, 5);
 		add_both("\\bord", "\\xbord", "\\ybord", &State::border_x, &State::border_y);
 		add_both("\\shad", "\\xshad", "\\yshad", &State::shadow_x, &State::shadow_y);
-		add("\\blur", blur, from.blur);
+		add("\\blur", &State::blur);
 		return ret;
 	}
 };
@@ -159,9 +174,12 @@ class Follower {
 	double top = 0;
 	/// The same for the left side of drawings
 	double left = 0;
+	/// About how large all of it is
+	double width = 0, height = 0;
 	Vector2D from, to, origin;
 	int move_start = 0, move_end = 0;
-	bool moves = false, bends = false;
+	bool moves = false, bends = false, draws = false, joins = false;
+	Point size;
 	int rows = 1;
 
 	Point ToUnit(Point p) const { return {p.x / stretch, p.y}; }
@@ -178,10 +196,9 @@ class Follower {
 		auto blocks = line.ParseTags();
 		auto measured = style;
 		measured.scalex = measured.scaley = 100;
-		double width = 0, height = 0;
+		double text_width = 0;
 		for (auto& block : blocks) {
 			if (auto override = dynamic_cast<AssDialogueBlockOverride *>(block.get())) {
-				if (height > 0) continue;
 				for (auto const& tag : override->Tags) {
 					if (tag.Name == "\\fs") measured.fontsize = Value(tag, 0, style.fontsize);
 					else if (tag.Name == "\\fn") measured.font = Value(tag, 0, style.font);
@@ -190,6 +207,7 @@ class Follower {
 				}
 			}
 			else if (auto drawing = dynamic_cast<AssDialogueBlockDrawing *>(block.get())) {
+				draws = true;
 				auto bounds = Drawing(drawing->text).GetBounds();
 				double factor = std::pow(2, 1 - drawing->Scale);
 				width += (bounds.right - std::min(bounds.left, 0.)) * factor;
@@ -197,15 +215,17 @@ class Follower {
 			}
 			else if (auto plain = dynamic_cast<AssDialogueBlockPlain *>(block.get())) {
 				for (size_t i = 0; (i = plain->text.find("\\N", i)) != std::string::npos; i += 2) ++rows;
-				double text_width = 0, text_height = 0, descent = 0, leading = 0;
-				if (height == 0 && !plain->text.empty() && Automation4::CalculateTextExtents(&measured, "M", text_width, text_height, descent, leading))
-					height = text_height;
+				double part_width = 0, part_height = 0, descent = 0, leading = 0;
+				if (plain->text.empty() || !Automation4::CalculateTextExtents(&measured, plain->text, part_width, part_height, descent, leading)) continue;
+				text_width += part_width;
+				if (height == 0) height = part_height;
 			}
 		}
 		height *= rows;
 		int row = (alignment - 1) / 3, column = (alignment - 1) % 3;
 		top = -height * (2 - row) / 2;
 		left = -width * column / 2;
+		width += text_width;
 	}
 
 	/// Get how far a \t is at some time, from 0 to 1
@@ -218,6 +238,13 @@ class Follower {
 	}
 
 public:
+	/// What the text looks like after some tags
+	struct Look {
+		State state;
+		/// What \org is set to, in the unit used here
+		std::optional<Point> origin;
+	};
+
 	Follower(agi::Context *c, AssDialogue const& line, Motion const& motion, Options const& options)
 	: c(c), line(line), motion(motion), options(options)
 	, style(GetStyle(line.Style))
@@ -231,6 +258,7 @@ public:
 		unit = static_cast<double>(height) / provider->GetHeight();
 		stretch = static_cast<double>(width) / provider->GetWidth() / unit;
 		distance = Projection::CameraDistance * height / layout_height;
+		size = {static_cast<double>(width), static_cast<double>(height)};
 
 		moves = override_edit::GetMove(line, from, to, move_start, move_end);
 		if (!moves) from = override_edit::GetPosition(*c->ass, line);
@@ -240,6 +268,8 @@ public:
 			move_end = duration;
 		}
 		Measure();
+		// It isn't wide enough to be broken into rows
+		joins = options.light && this->width * stretch < size.x / 2;
 
 		if (!options.bend) return;
 		auto blocks = line.ParseTags();
@@ -250,6 +280,8 @@ public:
 
 	bool Bends() const { return bends; }
 	int Rows() const { return rows; }
+	/// Is it slow to draw when its size changes?
+	bool IsText() const { return !draws; }
 
 	double Time(int frame) const { return c->project->Timecodes().TimeAtFrame(frame) - start; }
 
@@ -265,7 +297,13 @@ public:
 	/// @param shift When the line starts, in milliseconds after the original one does
 	/// @param[out] position Where the line is
 	/// @param position_tag Use this instead of \pos
-	std::string Text(int frame, int shift, Point& position, std::optional<std::string> const& position_tag = {}) const {
+	/// @param[out] looks Get what it looks like after each block of tags, and leave these tags out
+	/// @param first_looks What it looks like when it starts, instead of what it should in this frame
+	/// @param last What it looks like in the last frame of an animation
+	/// @param times Times of the \t for this
+	std::string Text(int frame, int shift, Point& position, std::optional<std::string> const& position_tag = {},
+		std::vector<Look> *looks = nullptr, std::vector<Look> const& first_looks = {}, std::vector<Look> const& last = {},
+		std::string const& times = "") const {
 		double time = std::max(0., Time(frame));
 		auto place = Position(time);
 		auto pivot = origin ? Point{origin.X(), origin.Y()} : place;
@@ -283,7 +321,8 @@ public:
 			return it->second(p * (1 / unit)) * unit;
 		};
 
-		State original(style), written(style);
+		State original(style), written(style), last_written(style);
+		auto next = last.begin();
 		std::optional<Clip> clip;
 		std::string fade;
 		bool first = true;
@@ -358,7 +397,7 @@ public:
 			}
 			auto override = dynamic_cast<AssDialogueBlockOverride *>(block.get());
 			if (!override) {
-				text += block->GetText();
+				text += joins && block->GetType() == AssBlockType::PLAIN ? Join(block->GetText()) : block->GetText();
 				continue;
 			}
 
@@ -377,7 +416,7 @@ public:
 					original.scale_y = style.scaley;
 				}
 				else if (tag.Name == "\\r") {
-					original = written = State(GetStyle(Value<std::string>(tag, 0, line.Style)));
+					original = written = last_written = State(GetStyle(Value<std::string>(tag, 0, line.Style)));
 					before += after + std::string(tag);
 					after.clear();
 				}
@@ -410,6 +449,7 @@ public:
 			}
 
 			text += "{";
+			std::optional<Point> turns_around;
 			std::optional<Projection> placed;
 			auto wanted = follow(placed);
 			if (first) {
@@ -420,7 +460,10 @@ public:
 				if (placed && !bends) {
 					// This is what it is by default
 					auto pivot = FormatPoint(ToScript(placed->origin));
-					if (pivot != FormatPoint(position)) text += "\\org(" + pivot + ")";
+					if (pivot != FormatPoint(position)) {
+						text += "\\org(" + pivot + ")";
+						turns_around = placed->origin;
+					}
 				}
 				first = false;
 			}
@@ -429,8 +472,19 @@ public:
 				for (auto member : {&State::border_x, &State::border_y, &State::shadow_x, &State::shadow_y, &State::blur}) flat.*member = wanted.*member;
 				wanted = flat;
 			}
-			text += before + wanted.Changes(written) + after + "}";
+			if (looks) {
+				looks->push_back({wanted, turns_around});
+				text += before + after + "}";
+				continue;
+			}
+			if (!first_looks.empty()) wanted = first_looks[next - last.begin()].state;
+			auto last_wanted = next == last.end() ? wanted : (next++)->state;
+			std::string animated;
+			text += before + wanted.Changes(written, last_wanted, last_written, animated) + after;
+			if (!animated.empty()) text += "\\t(" + times + "," + animated + ")";
+			text += "}";
 			written = wanted;
+			last_written = last_wanted;
 		}
 
 		// These apply to the whole line, and are only known now
@@ -457,7 +511,46 @@ public:
 		return text.insert(text.find('}'), end);
 	}
 
+	/// Get where the corners of the text are, in the script's coordinates
+	std::array<Point, 4> Corners(Look const& look, Point position) const {
+		if (bends) return {position, position, position, position};
+		auto const& state = look.state;
+		position = ToUnit(position);
+		auto plane = Projection{
+			position, look.origin.value_or(position), state.rotation_x, state.rotation_y, state.rotation_z,
+			state.scale_x / 100, state.scale_y / 100, state.shear_x, state.shear_y
+		}.ToTransform(distance, top);
+		auto corner = [&](double x, double y) { return ToScript(plane(Point{left + x, top + y})); };
+		return {corner(0, 0), corner(width, 0), corner(width, height), corner(0, height)};
+	}
+
+	/// Could some of it be in the video?
+	bool IsVisible(Look const& look, std::array<Point, 4> const& corners) const {
+		// Where the points of a drawing go isn't measured, and the size of a
+		// text can't be if its font is missing
+		if (bends || width <= 0 || height <= 0) return true;
+		auto const& state = look.state;
+		double around = std::max({state.border_x, state.border_y, 0.}) + std::max(std::abs(state.shadow_x), std::abs(state.shadow_y)) + 3 * state.blur;
+		// Other renderers may use other fonts
+		double margin = 20 + around + std::hypot(corners[2].x - corners[0].x, corners[2].y - corners[0].y) / 4;
+		auto [left, right] = std::ranges::minmax(corners, {}, &Point::x);
+		auto [top, bottom] = std::ranges::minmax(corners, {}, &Point::y);
+		// This is also true for what is partly behind the camera
+		return !(right.x + margin < 0 || bottom.y + margin < 0 || left.x - margin > size.x || top.y - margin > size.y);
+	}
+
 private:
+	/// Join words with spaces which don't separate them
+	static std::string Join(std::string text) {
+		for (size_t i = 1; i + 1 < text.size(); ++i) {
+			if (text[i] != ' ' || text[i - 1] == ' ' || text[i + 1] == ' ') continue;
+			if (i > 1 && text[i - 2] == '\\' && (text[i - 1] == 'N' || text[i - 1] == 'n')) continue;
+			if (text[i + 1] == '\\') continue;
+			text.replace(i, 1, "\\h");
+		}
+		return text;
+	}
+
 	bool HasKaraoke() const {
 		auto blocks = line.ParseTags();
 		for (auto block : blocks | agi::of_type<AssDialogueBlockOverride>()) {
@@ -528,6 +621,72 @@ private:
 		return agi::format("\\fade(%d,%d,%d,%d,%d,%d,%d)", alpha[0], alpha[1], alpha[2], times[0] - shift, times[1] - shift, times[2] - shift, times[3] - shift);
 	}
 };
+
+/// Where a line has to be in a frame
+struct Placed {
+	Point position;
+	std::vector<Follower::Look> looks;
+	/// Corners of the text for each of these
+	std::vector<std::array<Point, 4>> corners;
+
+	void Measure(Follower const& follower) {
+		for (auto const& look : looks) corners.push_back(follower.Corners(look, position));
+	}
+
+	bool IsVisible(Follower const& follower) const {
+		for (size_t i = 0; i < looks.size(); ++i) {
+			if (follower.IsVisible(looks[i], corners[i])) return true;
+		}
+		return looks.empty();
+	}
+
+	/// Would the tags be the same?
+	bool operator==(Placed const& other) const {
+		if (FormatPoint(position) != FormatPoint(other.position)) return false;
+		for (size_t i = 0; i < looks.size(); ++i) {
+			std::string animated;
+			auto const& a = looks[i].state;
+			if (!a.Changes(a, other.looks[i].state, a, animated).empty()) return false;
+		}
+		return true;
+	}
+};
+
+/// Get what a text looks like half of the way through some frames
+std::vector<Follower::Look> Halfway(std::vector<Placed> const& run) {
+	auto ret = run.front().looks;
+	for (size_t i = 0; i < ret.size(); ++i) ret[i].state = ret[i].state.Towards(run.back().looks[i].state, .5);
+	return ret;
+}
+
+/// Are all the frames close enough to what is between the first and the last?
+/// @param begin Time of the first frame, whose number is from
+/// @param hold Only the position changes. All the rest is as halfway through.
+bool IsStraight(Follower const& follower, std::vector<Placed> const& run, double begin, int from, double tolerance, bool hold) {
+	auto const& a = run.front();
+	auto const& b = run.back();
+	auto const first = hold ? Halfway(run) : a.looks;
+	auto const& last = hold ? first : b.looks;
+	double length = follower.Time(from + static_cast<int>(run.size()) - 1) - begin;
+	for (size_t frame = hold ? 0 : 1; frame + (hold ? 0 : 1) < run.size(); ++frame) {
+		auto const& wanted = run[frame];
+		double progress = (follower.Time(from + static_cast<int>(frame)) - begin) / length;
+		auto position = a.position + (b.position - a.position) * progress;
+		for (size_t i = 0; i < wanted.looks.size(); ++i) {
+			auto look = first[i];
+			look.state = look.state.Towards(last[i].state, progress);
+			for (auto member : {&State::border_x, &State::border_y, &State::shadow_x, &State::shadow_y, &State::blur}) {
+				if (std::abs(look.state.*member - wanted.looks[i].state.*member) > tolerance) return false;
+			}
+			auto corners = follower.Corners(look, position);
+			for (size_t corner = 0; corner < corners.size(); ++corner) {
+				auto d = corners[corner] - wanted.corners[i][corner];
+				if (std::hypot(d.x, d.y) > tolerance) return false;
+			}
+		}
+	}
+	return true;
+}
 }
 
 Result Follow(agi::Context *c, AssDialogue const& line, Motion const& motion, Options const& options) {
@@ -539,59 +698,74 @@ Result Follow(agi::Context *c, AssDialogue const& line, Motion const& motion, Op
 	auto start_of = [&](int frame) { return frame <= first ? static_cast<int>(line.Start) : static_cast<int>(agi::Time(timecodes.TimeAtFrame(frame, agi::vfr::START))); };
 	auto end_of = [&](int frame) { return frame >= last ? static_cast<int>(line.End) : static_cast<int>(agi::Time(timecodes.TimeAtFrame(frame, agi::vfr::END))); };
 
+	bool hidden = false;
 	auto it = motion.transforms.lower_bound(first);
 	auto end = motion.transforms.upper_bound(last);
 	while (it != end) {
 		int from = it->first, to = from;
 		int start = start_of(from), shift = start - line.Start;
 		double begin = follower.Time(from);
-		std::vector<Point> positions(1);
+		std::vector<Placed> run(1);
 		// Anything can take the place of the position to compare the rest
-		auto text = follower.Text(from, shift, positions[0], "");
-		++it;
-
-		// Go on for as long as only the position changes, in a straight line
-		for (; it != end && it->first == to + 1; ++it) {
-			Point position;
-			if (follower.Text(it->first, shift, position, "") != text) break;
-			positions.push_back(position);
-			double length = follower.Time(it->first) - begin;
-			auto step = (position - positions[0]) * (1 / length);
-			bool straight = true;
-			for (size_t i = 0; straight && i < positions.size(); ++i) {
-				auto d = positions[0] + step * (follower.Time(from + static_cast<int>(i)) - begin) - positions[i];
-				straight = std::hypot(d.x, d.y) <= options.tolerance;
-			}
-			bool same = FormatPoint(position) == FormatPoint(positions[0]);
-			if (!straight || (!same && !options.use_move)) {
-				positions.pop_back();
-				break;
-			}
-			++to;
+		auto text = follower.Text(from, shift, run[0].position, "", &run[0].looks);
+		run[0].Measure(follower);
+		if (!run[0].IsVisible(follower)) {
+			hidden = true;
+			++it;
+			continue;
 		}
 
-		auto a = FormatPoint(positions.front()), b = FormatPoint(positions.back());
+		// Go on for as long as everything changes in a straight line. As the
+		// track is never quite steady, a frame which is a bit off doesn't end it.
+		bool hold = options.light && options.use_move && follower.IsText();
+		auto extend = [&] {
+			bool still = true;
+			int attempts = 0;
+			run.resize(1);
+			for (it = motion.transforms.upper_bound(from); it != end && it->first == from + static_cast<int>(run.size()); ++it) {
+				Placed next;
+				if (follower.Text(it->first, shift, next.position, "", &next.looks) != text) break;
+				next.Measure(follower);
+				if (!next.IsVisible(follower)) break;
+				run.push_back(std::move(next));
+				still = still && run.back() == run.front();
+				if (still || (options.use_move && run.size() <= 1000 && IsStraight(follower, run, begin, from, options.tolerance, hold))) {
+					to = it->first;
+					attempts = 0;
+				}
+				else if (!options.use_move || ++attempts == 5) break;
+			}
+			run.resize(to - from + 1);
+		};
+		extend();
+		if (hold && run.size() == 1) {
+			hold = false;
+			extend();
+		}
 		// Any two positions are on a straight line, which tells nothing
-		if (positions.size() == 2 && a != b) {
-			positions.pop_back();
-			b = a;
-			--it;
+		if (!hold && run.size() == 2 && !(run[0] == run[1])) {
+			run.pop_back();
 			--to;
 		}
-		auto tag = "\\pos(" + a + ")";
-		if (a != b) {
-			auto time = [&](int frame) { return timecodes.TimeAtFrame(frame) - start; };
-			tag = agi::format("\\move(%s,%s,%d,%d)", a, b, std::max(0, time(from)), time(to));
-		}
+		it = motion.transforms.upper_bound(to);
+		auto const starts_as = hold ? Halfway(run) : run.front().looks;
+		auto const& ends_as = hold ? starts_as : run.back().looks;
+
+		auto time = [&](int frame) { return timecodes.TimeAtFrame(frame) - start; };
+		auto times = agi::format("%d,%d", std::max(0, time(from)), time(to));
+		auto a = FormatPoint(run.front().position), b = FormatPoint(run.back().position);
+		auto tag = a == b ? "\\pos(" + a + ")" : "\\move(" + a + "," + b + "," + times + ")";
 		auto made = std::make_unique<AssDialogue>(line);
 		made->Comment = false;
 		made->Start = start;
 		made->End = end_of(to);
 		Point unused;
-		made->Text = follower.Text(from, shift, unused, tag);
+		made->Text = follower.Text(from, shift, unused, tag, nullptr, starts_as, ends_as, times);
 		if (made->End > made->Start) result.lines.push_back(std::move(made));
 	}
 
+	if (hidden && !result.lines.empty())
+		result.notes.push_back("There are no lines for the frames in which they would be outside of the video.");
 	if (options.mask && line.Text.get().find("clip(") != std::string::npos)
 		result.notes.push_back("A line can only have one clip: the one this line had is left out.");
 	if (options.bend && !follower.Bends())

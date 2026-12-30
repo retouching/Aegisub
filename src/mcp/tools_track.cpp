@@ -822,6 +822,7 @@ json::Object ApplyTrack(Request& request) {
 	options.scale_borders = request.Get<bool>("scale_borders").value_or(true);
 	options.move_clip = request.Get<bool>("move_clip").value_or(true);
 	options.use_move = request.Get<bool>("use_move").value_or(true);
+	options.light = request.Get<bool>("light").value_or(false);
 	options.tolerance = request.Get<double>("tolerance").value_or(options.tolerance);
 	options.mask = GetMask(request);
 	if (!object && !options.mask) throw ToolError("Give the id of what to follow, or behind or inside for lines which stay where they are.");
@@ -850,13 +851,13 @@ json::Object ApplyTrack(Request& request) {
 	// Make everything first, so that an error changes nothing
 	std::vector<line_follower::Result> results;
 	std::set<std::string> notes;
-	size_t count = 0;
+	size_t count = 0, resized = 0;
 	for (auto line : lines) {
 		// By default, only what can bend does
 		options.bend = bend.value_or(drawings && line->Text.get().find("\\p") != std::string::npos && line->GetStrippedText().empty());
 		auto made = line_follower::Follow(c, *line, motion, options);
 		if (made.lines.empty())
-			throw ToolError(agi::format("Line %d isn't shown in the frames which were tracked, %d to %d. Nothing was changed.",
+			throw ToolError(agi::format("Line %d isn't shown in the frames which were tracked, %d to %d, or it is outside of the video there. Nothing was changed.",
 				line->Id, motion.transforms.begin()->first, motion.transforms.rbegin()->first));
 
 		auto [first, last] = frames_of(line);
@@ -864,8 +865,14 @@ json::Object ApplyTrack(Request& request) {
 			notes.insert(agi::format("Line %d is shown in frames %d to %d, but its copies only are in those which were tracked.", line->Id, first, last));
 		notes.insert(made.notes.begin(), made.notes.end());
 		count += made.lines.size();
+		if (!options.light && std::ranges::any_of(made.lines, [](auto const& copy) {
+			auto const& text = copy->Text.get();
+			return text.find("\\fscx") != std::string::npos && !copy->GetStrippedText().empty();
+		})) ++resized;
 		results.push_back(std::move(made));
 	}
+	if (resized >= 10)
+		notes.insert(agi::format("%d texts change their size here. If they are on the screen together, use this again with light, as xy-VSFilter is slow for these.", resized));
 	if (count > 20000) throw ToolError(agi::format("This would add %d lines, which is too many.", count));
 
 	std::vector<AssDialogue *> removed;

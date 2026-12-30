@@ -57,8 +57,11 @@ struct Options {
 	bool move_clip = true;
 	/// Move each point of drawings, rather than setting rotations and such
 	bool bend = false;
-	/// Use \move where the line goes straight on
+	/// Use \move, and \t for the size and the rotation, where these go straight on
 	bool use_move = true;
+	/// Make text which is quicker to draw for renderers which start again each
+	/// time its size changes: keep the size for some frames, and join words
+	bool light = false;
 	/// How far off it can then be, in the script's coordinates
 	double tolerance = .1;
 	/// Takes the place of the clip of the line
@@ -72,7 +75,7 @@ struct Result {
 };
 
 /// Make copies of a line which follow a motion. There are as few of them as
-/// possible, but usually one per frame.
+/// possible, and none for the frames in which it is outside of the video.
 Result Follow(agi::Context *c, AssDialogue const& line, Motion const& motion, Options const& options);
 
 /// Get the text which a line needs to look as if the picture had changed. What

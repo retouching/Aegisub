@@ -744,7 +744,8 @@ std::vector<Tool> MakeTools() {
 
 	tools.push_back(AppTool(Reversible, "apply_track",
 		"Make lines follow something tracked. Position them on the frame it was tracked from first, as they should look there. "
-		"They are replaced with copies of a frame each, or a few with \\move when it goes straight, and are kept as comments. "
+		"They are replaced with copies which follow it with \\move and \\t, or of a frame each where it doesn't go straight, and are "
+		"kept as comments. "
 		"Rotation, perspective, scale, borders, clips, fades, animations and karaoke are taken care of. Use it again with the same "
 		"lines after a correction: the previous copies are replaced. Check it with view_track and show set to all. "
 		"It can also hide lines behind something which passes in front of them, whether they move or not.",
@@ -758,8 +759,9 @@ std::vector<Tool> MakeTools() {
 			"scale_borders": {"type": "boolean", "description": "Change the size of borders, shadows and blur with the scale, which is the default"},
 			"move_clip": {"type": "boolean", "description": "Have clips follow too, which is the default. Otherwise they stay where they are"},
 			"bend": {"type": "boolean", "description": "Move each point of drawings, instead of using rotations. This is the default for points"},
-			"use_move": {"type": "boolean", "description": "Use \\move where possible, which is the default. Otherwise each position gets a line"},
-			"tolerance": {"type": "number", "minimum": 0, "maximum": 10, "description": "How far from the track \\move can be, in the script's coordinates. 0.1 by default"},
+			"use_move": {"type": "boolean", "description": "Use \\move and \\t where possible, which is the default. Otherwise each position gets a line"},
+			"light": {"type": "boolean", "description": "Make texts which xy-VSFilter draws faster, when 10 or more change their size together: it stays the same for a few frames where the tolerance allows it, and words are joined with \\h. This makes more lines"},
+			"tolerance": {"type": "number", "minimum": 0, "maximum": 10, "description": "How far from the track \\move and \\t can be, in the script's coordinates. 0.1 by default"},
 			"keep_original": {"type": "boolean", "description": "Keep the lines as comments, which is the default. Otherwise they are deleted"},
 			)" EXPECTED_REVISION R"(
 		})",

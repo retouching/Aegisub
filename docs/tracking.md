@@ -69,7 +69,7 @@ It draws the outline every few frames, and more often where the shape changes. A
 
 ## What it does to your lines
 
-Each line becomes several ones, usually one per frame. The original line stays above them as a comment, so that you can change it and start again. Where a simple `\move` is close enough, there is a single line instead.
+Each line becomes several ones. The original line stays above them as a comment, so that you can change it and start again. Where the movement is steady, each of them lasts for several frames, with `\move` for the position and `\t` for the size and the rotation. Where it isn't, there is one for each frame.
 
 A long shot makes many lines: 10 seconds at 24 frames per second are 240 of them, for the text, and as many for the shape which covers the original.
 

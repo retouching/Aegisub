@@ -20,7 +20,7 @@ The first version of this edition. Claude and GPT can work in the open window, a
 ### Tracking
 
 - Aegisub follows a part of the picture: its position, size, rotation or perspective. It also follows separate points, for what bends.
-- Lines, drawings and clips then follow the result, with one line per frame where `\move` isn't enough.
+- Lines, drawings and clips then follow the result with `\move` and `\t`, and with one line per frame where these aren't enough.
 - What can't be followed can be placed by hand: the assistant tells where it is in a few frames.
 - Lines can go behind someone or something which passes in front of the sign. In animation, the outline can wait for the next drawing instead of sliding towards it.
 - The tracking tool, next to the video, shows the outline and its path. Drag the outline where it is wrong to correct it.

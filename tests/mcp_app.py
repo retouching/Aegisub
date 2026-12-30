@@ -864,12 +864,15 @@ def test_track(env):
 
     before = call("get_status")["script"]["lines"]
     copies = video.apply(video.cover)
-    assert len(copies) == 25 and [line["first_frame"] for line in copies] == list(range(25)), copies
+    # It gets larger and turns steadily enough for each to last several frames
+    assert 1 < len(copies) < 15 and "\\t(" in copies[0]["text"] and "\\move(" in copies[0]["text"], copies
+    assert [line["first_frame"] for line in copies] == [0] + [line["last_frame"] + 1 for line in copies[:-1]] and copies[-1]["last_frame"] == 24, copies
     assert call("list_lines", ids=[video.cover])["lines"][0]["comment"]
     video.check_cover()
     # Again, which replaces the copies
     call("smooth_track", id=id, frames=5)
-    assert len(video.apply(video.cover)) == 25
+    copies = video.apply(video.cover, use_move=False)
+    assert [line["first_frame"] for line in copies] == list(range(25)), copies
     assert call("get_status")["script"]["lines"] == before + 25
     video.check_cover()
     call("undo")
@@ -899,7 +902,7 @@ def test_track(env):
     # Only some of the frames of the line
     points = [value for point in video.at(8, (10, 10), (110, 10), (110, 50), (10, 50)) for value in point]
     part = call("track_region", points=points, exclude=[[0, 0, 5, 0, 5, 5]], frame=8, first_frame=6, last_frame=12)["id"]
-    result = call("apply_track", id=part, ids=[video.cover], placed_frame=reference + 1, keep_original=False)
+    result = call("apply_track", id=part, ids=[video.cover], placed_frame=reference + 1, keep_original=False, use_move=False)
     assert result["lines"][0]["copies"] == 7 and "only are in those" in result["notes"][0], result
     call("undo")
     result = call("apply_track", id=part, ids=[video.cover], placed_frame=reference + 1)
@@ -927,6 +930,28 @@ def test_track(env):
     result = call("apply_track", id=points["id"], ids=[wide], model="position")
     assert result["lines"][0]["copies"] == 25 and "notes" not in result, result
     video.check_cover(range(3, 9))
+
+    # Text which is quick to draw, and nothing outside of the video
+    x, y = video.at(reference, (60, 30))[0]
+    add = lambda text: call("add_lines", lines=[{"first_frame": 0, "last_frame": 24, "style": "Sign", "text": text}])["ids"][0]
+    sign = add("{\\an5\\pos(%g,%g)\\fs20\\bord0\\shad0}A B\\NC  D" % (x, y))
+    slow = video.apply(sign, tolerance=2)
+    light = video.apply(sign, tolerance=2, light=True)
+    assert len(light) >= len(slow) and any("\\t(" in line["text"] for line in slow), (slow, light)
+    assert any("\\t(" not in line["text"] and line["last_frame"] > line["first_frame"] for line in light), light
+    assert light[0]["text"].endswith("}A\\hB\\NC  D"), light[0]
+    def edges(lines):
+        return [video.bounds(next(line["id"] for line in lines if line["first_frame"] <= frame <= line["last_frame"]), frame) for frame in (0, 12, 24)]
+    found, expected = edges(light), edges(video.apply(sign, use_move=False))
+    assert all(abs(i - j) <= 4 for a, b in zip(found, expected) for i, j in zip(a, b)), (found, expected)
+    leaving = add("{\\an5\\pos(%g,%g)\\fs20\\bord0\\shad0}A" % (x + 330, y))
+    result = call("apply_track", id=id, ids=[leaving])
+    assert "outside of the video" in result["notes"][0], result
+    away = add("{\\an5\\pos(-2000,-2000)}A")
+    assert "outside of the video" in fails(call, "apply_track", id=id, ids=[away])
+    texts = [add("{\\an5\\pos(%g,%g)\\fs20}A" % (x, y + i)) for i in range(10)]
+    assert any("light" in note for note in call("apply_track", id=id, ids=texts)["notes"])
+    assert "notes" not in call("apply_track", id=id, ids=texts, light=True)
 
     # What can't be tracked
     result = call("track_region", region={"x": 20, "y": 300, "width": 40, "height": 40}, frame=0, first_frame=0, last_frame=3)
@@ -1105,7 +1130,7 @@ def test_track_perspective(env):
     }])["ids"][0] for alignment in (5, 7))
     a, b = video.bounds(centered, reference), video.bounds(top, reference)
     call("offset_position", ids=[top], x=a[0] - b[0], y=a[1] - b[1])
-    a, b = (next(line["id"] for line in video.apply(id) if line["first_frame"] == 24) for id in (centered, top))
+    a, b = (next(line["id"] for line in video.apply(id) if line["last_frame"] == 24) for id in (centered, top))
     assert "\\fax" in video.text(a) and "\\org" in video.text(a), video.text(a)
     a, b = video.bounds(a, 24), video.bounds(b, 24)
     assert max(abs(i - j) for i, j in zip(a, b)) <= 2.5, (a, b)
