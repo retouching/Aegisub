@@ -44,18 +44,6 @@ namespace {
 /// Behind the subtitles when the video isn't shown
 constexpr agi::Rgb gray{128, 128, 128};
 
-AsyncVideoProvider& Video(agi::Context *c) {
-	if (auto provider = c->project->VideoProvider()) return *provider;
-	throw ToolError("No video is open.");
-}
-
-int CheckFrame(agi::Context *c, int frame) {
-	int count = Video(c).GetFrameCount();
-	if (frame < 0 || frame >= count)
-		throw ToolError(agi::format("There is no frame %d: the video's frames go from 0 to %d.", frame, count - 1));
-	return frame;
-}
-
 /// Get the frame a call is about, given by number or by time
 std::optional<int> GetFrame(Request const& request, const char *frame_name, const char *time_name) {
 	auto frame = request.Get<int>(frame_name);

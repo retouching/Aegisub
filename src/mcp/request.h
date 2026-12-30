@@ -34,6 +34,7 @@
 #include <vector>
 
 class AssDialogue;
+class AsyncVideoProvider;
 class wxString;
 namespace agi { class Image; struct Context; }
 
@@ -89,6 +90,14 @@ using ToolMap = std::map<std::string, ToolFunction, std::less<>>;
 /// Make a tool from a function which returns the result
 ToolFunction Immediate(json::Object (*function)(Request&));
 
+/// Get the open video
+/// @throws ToolError if there is none
+AsyncVideoProvider& Video(agi::Context *c);
+
+/// Check that the video has a frame, and return its number
+/// @throws ToolError if it doesn't
+int CheckFrame(agi::Context *c, int frame);
+
 /// Build a result from JSON data
 json::Object JsonResult(json::Object const& data);
 
@@ -107,6 +116,7 @@ void AddEditTools(ToolMap& tools);
 void AddFileTools(ToolMap& tools);
 void AddReadTools(ToolMap& tools);
 void AddStyleTools(ToolMap& tools);
+void AddTrackTools(ToolMap& tools);
 void AddViewTools(ToolMap& tools);
 
 }

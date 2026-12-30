@@ -22,8 +22,10 @@
 
 #include "../ass_dialogue.h"
 #include "../ass_file.h"
+#include "../async_video_provider.h"
 #include "../format.h"
 #include "../include/aegisub/context.h"
+#include "../project.h"
 
 #include <libaegisub/dispatch.h>
 #include <libaegisub/format.h>
@@ -127,6 +129,18 @@ std::string FieldValue(std::string value) {
 	std::ranges::replace_if(value, [](char c) { return c == '\n' || c == '\r'; }, ' ');
 	boost::trim(value);
 	return value;
+}
+
+AsyncVideoProvider& Video(agi::Context *c) {
+	if (auto provider = c->project->VideoProvider()) return *provider;
+	throw ToolError("No video is open.");
+}
+
+int CheckFrame(agi::Context *c, int frame) {
+	int count = Video(c).GetFrameCount();
+	if (frame < 0 || frame >= count)
+		throw ToolError(agi::format("There is no frame %d: the video's frames go from 0 to %d.", frame, count - 1));
+	return frame;
 }
 
 json::Object JsonResult(json::Object const& data) {

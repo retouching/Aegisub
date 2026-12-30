@@ -54,6 +54,7 @@ ToolMap const& Functions() {
 		AddFileTools(tools);
 		AddReadTools(tools);
 		AddStyleTools(tools);
+		AddTrackTools(tools);
 		AddViewTools(tools);
 		for (auto const& tool : agi::mcp::Tools()) {
 			if (!tool.bridge && !tools.contains(tool.name))

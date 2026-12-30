@@ -12,6 +12,7 @@ import json
 import math
 import os
 import pathlib
+import random
 import signal
 import subprocess
 import sys
@@ -197,6 +198,53 @@ def write_video(path, width=320, height=180, frames=60):
                 empty = bytes([back]) * width
                 filled = empty[:left] + bytes([square]) * 20 + empty[left + 20:]
                 file.write(empty * top + filled * 20 + empty * (height - top - 20))
+    return path
+
+
+def apply_matrix(m, x, y):
+    w = m[6] * x + m[7] * y + m[8]
+    return (m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w
+
+
+def invert_matrix(m):
+    a, b, c, d, e, f, g, h, i = m
+    return e * i - f * h, c * h - b * i, b * f - c * e, f * g - d * i, a * i - c * g, c * d - a * f, d * h - e * g, b * g - a * h, a * e - b * d
+
+
+def write_sign_video(path, motion, frames, width=320, height=180):
+    """Make a video of a gray board of 120x60 pixels with a red sign of 60x20
+    pixels in its middle, in front of a gray background.
+
+    motion gets a frame number, and returns the matrix from the board to the
+    video, row by row."""
+    generator = random.Random(5)
+    board = [[generator.randrange(40, 220) for _ in range(20)] for _ in range(10)]
+    back = [bytes(generator.randrange(40, 120) for _ in range(width // 8 + 1)) for _ in range(height // 8 + 1)]
+    background = b"".join(bytes(back[y // 8][x // 8] for x in range(width)) for y in range(height))
+    with open(path, "wb") as file:
+        file.write(f"YUV4MPEG2 W{width} H{height} F25:1 Ip A1:1 C444\n".encode())
+        for frame in range(frames):
+            planes = [bytearray(background), bytearray(b"\x80" * (width * height)), bytearray(b"\x80" * (width * height))]
+            matrix = motion(frame)
+            inverse = invert_matrix(matrix)
+            corners = [apply_matrix(matrix, x, y) for x in (0, 120) for y in (0, 60)]
+            for y in range(max(0, int(min(c[1] for c in corners))), min(height, int(max(c[1] for c in corners)) + 1)):
+                for x in range(max(0, int(min(c[0] for c in corners))), min(width, int(max(c[0] for c in corners)) + 1)):
+                    # Average four points, so that edges are smooth
+                    total = [0, 0, 0]
+                    for dx, dy in ((.25, .25), (.75, .25), (.25, .75), (.75, .75)):
+                        u, v = apply_matrix(inverse, x + dx, y + dy)
+                        if not (0 <= u < 120 and 0 <= v < 60):
+                            color = background[y * width + x], 128, 128
+                        elif 30 <= u < 90 and 20 <= v < 40:
+                            color = 81, 90, 240
+                        else:
+                            color = board[int(v) // 6][int(u) // 6], 128, 128
+                        for i in range(3):
+                            total[i] += color[i]
+                    for i in range(3):
+                        planes[i][y * width + x] = total[i] // 4
+            file.write(b"FRAME\n" + b"".join(planes))
     return path
 
 
@@ -559,6 +607,230 @@ def test_draw(env):
     call("set_clip", ids=[shape], shapes=[{"type": "rectangle", "x": 0, "y": 100, "width": 100, "height": 40}])
     assert "\\clip(0,100,100,140)" in text(shape) and "iclip" not in text(shape), text(shape)
     assert near(bounds(shape, 15), [0, 100, 100, 140]), bounds(shape, 15)
+
+
+class SignVideo:
+    """Aegisub with the video of a board, which was tracked"""
+
+    def __init__(self, env, motion, frames, reference, model):
+        self.motion = motion
+        self.frames = frames
+        _, self.call = env.start(env.write("track.ass", SCRIPT), write_sign_video(env.directory / "track.y4m", motion, frames))
+        wait_until(lambda: self.call("get_status")["video"])
+        outline = [value for point in self.at(reference, (3, 3), (117, 3), (117, 57), (3, 57)) for value in point]
+        self.track = self.call("track_region", points=outline, model=model, frame=reference, first_frame=0, last_frame=frames - 1, name="Board")
+        assert self.track["state"] == "done" and (self.track["first_frame"], self.track["last_frame"]) == (0, frames - 1), self.track
+        assert self.track["lowest_confidence"] > .9 and "warning" not in self.track and "frames_to_check" not in self.track, self.track
+
+        # Cover the red sign, in the frame it was tracked from
+        corners = self.at(reference, (30, 20), (90, 20), (90, 40), (30, 40))
+        self.cover = self.call(
+            "draw_shape", first_frame=0, last_frame=frames - 1, style="Sign", tags="\\1c&H00FF00&",
+            shapes=[{"type": "polygon", "points": [value for point in corners for value in point]}])["ids"][0]
+
+    def at(self, frame, *points):
+        """Get where points of the board are, in the script's coordinates"""
+        return [tuple(2 * value for value in apply_matrix(self.motion(frame), *point)) for point in points]
+
+    def text(self, id):
+        return self.call("list_lines", ids=[id])["lines"][0]["text"]
+
+    def bounds(self, id, frame):
+        line = self.call("get_rendered_bounds", ids=[id], frame=frame)["lines"][0]
+        return [line[side] for side in ("left", "top", "right", "bottom")]
+
+    def apply(self, id, **options):
+        """Have a line follow the board, and get its copies"""
+        result = self.call("apply_track", id=self.track["id"], ids=[id], **options)
+        assert "notes" not in result, result
+        copies = range(result["lines"][0]["first_copy_id"], result["lines"][0]["last_copy_id"] + 1)
+        return [line for line in self.call("list_lines", limit=500, type="dialogue", frames=True)["lines"] if line["id"] in copies]
+
+    def check_cover(self, frames=None, tolerance=1.5):
+        """Check that something green is exactly on the red sign"""
+        for frame in frames or range(self.frames):
+            inside = self.at(frame, *((x, y) for x in (30 + tolerance, 60, 90 - tolerance) for y in (20 + tolerance, 30, 40 - tolerance)))
+            outside = self.at(frame, *((x, y) for x in (30 - tolerance, 90 + tolerance) for y in (22, 38)),
+                              *((x, y) for x in (33, 87) for y in (20 - tolerance, 40 + tolerance)))
+            result = self.call("pick_colors", frame=frame, points=[{"x": x, "y": y} for x, y in inside + outside])
+            green = [int(color["hex"][3:5], 16) > 170 and int(color["hex"][1:3], 16) < 90 for color in result["colors"]]
+            assert green == [True] * len(inside) + [False] * len(outside), (frame, result)
+
+
+def similarity(scale, angle, x, y):
+    """Get the matrix which puts the center of the board somewhere"""
+    c, s = scale * math.cos(math.radians(angle)), scale * math.sin(math.radians(angle))
+    return c, -s, x - 60 * c + 30 * s, s, c, y - 60 * s - 30 * c, 0, 0, 1
+
+
+def test_track(env):
+    reference = 5
+    video = SignVideo(env, lambda frame: similarity(1 + .02 * frame, 1.5 * frame, 110 + 3.3 * frame, 80 + 1.2 * frame), 25, reference, "similarity")
+    call, id = video.call, video.track["id"]
+    for entry in call("get_track", id=id, count=100)["frames"]:
+        frame = entry["frame"]
+        (x, y), = video.at(frame, (60, 30))
+        assert math.dist((entry["x"], entry["y"]), (x, y)) < .1, (entry, x, y)
+        assert abs(entry["rotation"] + 1.5 * (frame - reference)) < .1, entry
+        assert abs(entry["scale"] - (1 + .02 * frame) / (1 + .02 * reference)) < .002, entry
+    info, size = view(call, "view_track", id=id)
+    assert info == {"id": id, "frames": "0, 3, 6, 9, 12, 15, 18, 21, 24"} and max(size) > 1000, (info, size)
+
+    before = call("get_status")["script"]["lines"]
+    copies = video.apply(video.cover)
+    assert len(copies) == 25 and [line["first_frame"] for line in copies] == list(range(25)), copies
+    assert call("list_lines", ids=[video.cover])["lines"][0]["comment"]
+    video.check_cover()
+    # Again, which replaces the copies
+    call("smooth_track", id=id, frames=5)
+    assert len(video.apply(video.cover)) == 25
+    assert call("get_status")["script"]["lines"] == before + 25
+    video.check_cover()
+    call("undo")
+    call("undo")
+    assert call("get_status")["script"]["lines"] == before
+
+    # As points of a drawing rather than with tags
+    copies = video.apply(video.cover, bend=True)
+    assert "\\frz" not in copies[20]["text"] and "\\fscx" not in copies[20]["text"], copies[20]
+    video.check_cover()
+    call("undo")
+
+    # Corrections
+    call("smooth_track", id=id, frames=0)
+    assert "as many" in fails(call, "correct_track", id=id, frame=12, points=[1, 2])
+    assert "how much" in fails(call, "correct_track", id=id, frame=12)
+    result = call("correct_track", id=id, frame=12, move_x=10, move_y=-6)
+    assert result["corrected_in_frames"] == "12" and result["state"] == "done", result
+    x, y = video.at(12, (60, 30))[0]
+    entry = call("get_track", id=id, from_frame=12, to_frame=12)["frames"][0]
+    assert math.dist((entry["x"], entry["y"]), (x + 10, y - 6)) < .2, (entry, x, y)
+    points = [value for point in video.at(12, (3, 3), (117, 3), (117, 57), (3, 57)) for value in point]
+    call("correct_track", id=id, frame=12, points=points)
+    for entry in call("get_track", id=id, count=100)["frames"]:
+        assert math.dist((entry["x"], entry["y"]), video.at(entry["frame"], (60, 30))[0]) < .2, entry
+
+    # Only some of the frames of the line
+    points = [value for point in video.at(8, (10, 10), (110, 10), (110, 50), (10, 50)) for value in point]
+    part = call("track_region", points=points, exclude=[[0, 0, 5, 0, 5, 5]], frame=8, first_frame=6, last_frame=12)["id"]
+    result = call("apply_track", id=part, ids=[video.cover], placed_frame=reference + 1, keep_original=False)
+    assert result["lines"][0]["copies"] == 7 and "only are in those" in result["notes"][0], result
+    call("undo")
+    result = call("apply_track", id=part, ids=[video.cover], placed_frame=reference + 1)
+    assert "was made from" in fails(call, "apply_track", id=part, ids=[result["lines"][0]["first_copy_id"]])
+    call("undo")
+    assert "placed_frame" in fails(call, "apply_track", id=part, ids=[video.cover], placed_frame=20)
+    call.text("delete_track", id=part)
+    assert "no track" in fails(call, "get_track", id=part)
+    assert [track["id"] for track in call("list_tracks")["tracks"]] == [id]
+
+    # Points instead of a region, with a clip which bends too
+    points = [value for point in video.at(reference, *((x, y) for x in (18, 60, 102) for y in (10, 50))) for value in point]
+    points = call("track_points", points=points, frame=reference, first_frame=0, last_frame=24)
+    assert points["kind"] == "points" and points["state"] == "done" and points["last_frame"] == 24, points
+    frames = call("get_track", id=points["id"], count=100)["frames"]
+    for entry in frames:
+        for i, expected in enumerate(video.at(entry["frame"], *((x, y) for x in (18, 60, 102) for y in (10, 50)))):
+            assert math.dist(entry["points"][2 * i:2 * i + 2], expected) < .5, (entry, expected)
+    view(call, "view_track", id=points["id"], frames=[0, 24], zoom=False, show="all")
+    wide = call("draw_shape", first_frame=0, last_frame=24, style="Sign", tags="\\1c&H00FF00&",
+                shapes=[{"type": "rectangle", "x": 0, "y": 0, "width": 640, "height": 360}])["ids"][0]
+    corners = video.at(reference, (30, 20), (90, 20), (90, 40), (30, 40))
+    call("set_clip", ids=[wide], shapes=[{"type": "polygon", "points": [value for point in corners for value in point]}])
+    call("update_lines", changes=[{"ids": [video.cover], "comment": True}])
+    result = call("apply_track", id=points["id"], ids=[wide], model="position")
+    assert result["lines"][0]["copies"] == 25 and "notes" not in result, result
+    video.check_cover(range(3, 9))
+
+    # What can't be tracked
+    result = call("track_region", region={"x": 20, "y": 300, "width": 40, "height": 40}, frame=0, first_frame=0, last_frame=3)
+    assert result["state"] == "done", result
+    assert "outside" in fails(call, "track_region", region={"x": 700, "y": 0, "width": 40, "height": 40}, frame=0, first_frame=0, last_frame=3)
+    assert "too small" in fails(call, "track_region", region={"x": 70, "y": 0, "width": 4, "height": 40}, frame=0, first_frame=0, last_frame=3)
+    assert "either" in fails(call, "track_region", frame=0, first_frame=0, last_frame=3)
+    assert "line_id" in fails(call, "track_region", region={"x": 70, "y": 0, "width": 40, "height": 40}, frame=0)
+    assert "isn't within" in fails(call, "track_points", points=[100, 100], frame=9, first_frame=0, last_frame=3)
+
+
+def test_track_perspective(env):
+    def motion(frame):
+        # The right side comes closer, and the board turns
+        c, s = math.cos(frame * .012), math.sin(frame * .012)
+        return c, -s + .1, 90 + 2 * frame, s, c, 50 + frame, -.00006 * frame, .00004 * frame, 1
+
+    reference = 3
+    video = SignVideo(env, motion, 25, reference, "perspective")
+    call = video.call
+    for entry in call("get_track", id=video.track["id"], count=100)["frames"]:
+        corners = video.at(entry["frame"], (3, 3), (117, 3), (117, 57), (3, 57))
+        for i, corner in enumerate(corners):
+            assert math.dist(entry["outline"][2 * i:2 * i + 2], corner) < .5, (entry, corners)
+    video.apply(video.cover)
+    video.check_cover()
+    call("undo")
+
+    # The shear depends on the alignment, which must not change where it goes
+    x, y = video.at(reference, (60, 30))[0]
+    centered, top = (call("add_lines", lines=[{
+        "first_frame": 0, "last_frame": 24, "style": "Sign", "text": "{\\an%d\\pos(%g,%g)}HHHH" % (alignment, x, y)
+    }])["ids"][0] for alignment in (5, 7))
+    a, b = video.bounds(centered, reference), video.bounds(top, reference)
+    call("offset_position", ids=[top], x=a[0] - b[0], y=a[1] - b[1])
+    a, b = (next(line["id"] for line in video.apply(id) if line["first_frame"] == 24) for id in (centered, top))
+    assert "\\fax" in video.text(a) and "\\org" in video.text(a), video.text(a)
+    a, b = video.bounds(a, 24), video.bounds(b, 24)
+    assert max(abs(i - j) for i, j in zip(a, b)) <= 2.5, (a, b)
+
+
+def test_track_tags(env):
+    # A line of 25 frames, which starts at 380 ms
+    reference, step = 0, 40
+    video = SignVideo(env, lambda frame: (1, 0, 60 + 2 * frame + (frame % 2) * .5, 0, 1, 50 + frame, 0, 0, 1), 40, reference, "position")
+    call = video.call
+
+    def add(text, **fields):
+        return call("add_lines", lines=[{"first_frame": 10, "last_frame": 34, "style": "Sign", "text": text, **fields}])["ids"][0]
+
+    def follow(text, **options):
+        copies = video.apply(add(text), **options)
+        assert [line["first_frame"] for line in copies] == list(range(10, 35)), copies
+        return [line["text"] for line in copies]
+
+    assert follow("{\\pos(100,50)}A")[:3] == ["{\\pos(140,70)}A", "{\\pos(145,72)}A", "{\\pos(148,74)}A"]
+    moving = video.apply(add("{\\pos(100,50)}A"), tolerance=1.2)
+    assert [line["text"] for line in moving] == ["{\\move(140,70,236,118,20,980)}A"], moving
+    assert follow("{\\move(0,0,100,0)\\clip(10,20,30,40)}A")[24] == "{\\pos(234,68)\\clip(146,88,166,108)}A"
+    assert follow("{\\pos(1,2)\\iclip(2,m 0 0 l 20 0 20 20)}A{comment}B", move_clip=False)[24] == "{\\pos(137,70)\\iclip(2,m 0 0 l 20 0 20 20)}A{comment}B"
+    faded = follow("{\\fad(200,300)\\pos(100,50)}A")
+    assert faded[1] == "{\\pos(145,72)\\fade(255,0,255,-40,160,660,960)}A" and "fade" not in faded[10], faded
+    turning = follow("{\\pos(100,50)\\t(\\fscx200\\1c&HFF&)\\t(100,300,2,\\frz90)\\bord2}A{\\r\\fscx50}B{\\frz10}C")
+    assert turning[6] == "{\\pos(164,82)\\fscx126\\frz57.6\\bord2\\t(-240,760,\\1c&HFF&)}A{\\r\\fscx50}B{\\frz10}C", turning[6]
+
+    # The copies look like the line would at the same place
+    grid = [{"x": x, "y": y} for x in range(150, 400, 11) for y in range(120, 200, 27)]
+    call("update_lines", changes=[{"ids": [line["id"] for line in call("list_lines", type="dialogue")["lines"]], "comment": True}])
+    for text in (
+        "{\\pos(200,130)\\fs60\\k20}MM{\\kf30}HH{\\ko40\\bord4\\3c&HFF00FF&}WW",
+        "{\\an5\\pos(200,130)\\fs60\\fad(300,300)\\t(0,600,\\1c&HFF0000&\\fscx150)\\t(200,900,.5,\\bord8\\frz40)}MMHH",
+        "{\\pos(200,130)\\fs60\\org(100,300)\\frx30\\fry-20\\frz10\\fax.2\\fscx80}MM{\\fscy150}HH{\\r\\fs50\\shad5}WW",
+        "{\\pos(200,130)\\fs60\\t(\\clip(200,120,300,200))\\fade(0,128,255,0,400,500,900)}MMHH",
+    ):
+        line = add(text)
+        def look(frame):
+            return [color["hex"] for color in call("pick_colors", frame=frame, points=grid, show="subtitles")["colors"]]
+        frames = range(10, 35, 6)
+        copies = video.apply(line)
+        found = [look(frame) for frame in frames]
+        call("undo")
+        assert len(set(map(tuple, found))) > 1, text
+        for frame, colors in zip(frames, found):
+            (x, y), (left, top) = video.at(frame, (0, 0))[0], video.at(0, (0, 0))[0]
+            call("offset_position", ids=[line], x=x - left, y=y - top)
+            expected = look(frame)
+            different = sum(max(abs(int(a[i:i + 2], 16) - int(b[i:i + 2], 16)) for i in (1, 3, 5)) > 24 for a, b in zip(colors, expected))
+            assert different <= 1, (text, frame, different, next(copy["text"] for copy in copies if copy["first_frame"] == frame))
+            call("undo")
+        call("update_lines", changes=[{"ids": [line], "comment": True}])
 
 
 def test_files(env):

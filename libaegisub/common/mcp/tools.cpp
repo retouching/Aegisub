@@ -92,6 +92,15 @@ enum Effect {
 	}
 })"
 
+/// Which frames to track, and how
+#define TRACKING R"("frame": {"type": "integer", "description": "Frame in which this position is right. By default, the one Aegisub shows"},
+	"first_frame": {"type": "integer", "description": "First frame to look at"},
+	"last_frame": {"type": "integer", "description": "Last frame to look at. It stops earlier when the scene changes"},
+	"line_id": {"type": "integer", "description": "Look at the frames of this line, instead of giving the first and last ones"},
+	"search": {"type": "number", "minimum": 1, "maximum": 1000, "description": "How far it can go beyond where it is expected in the next frame, in the script's coordinates. Raise it when something fast is lost"},
+	"max_hidden": {"type": "integer", "minimum": 0, "maximum": 200, "description": "For how many frames it can be hidden before giving up, 12 by default"},
+	"name": {"type": "string", "description": "Name to tell it apart from others"})"
+
 /// A tool implemented by Aegisub
 Tool AppTool(Effect effect, const char *name, const char *description, const char *properties, std::vector<std::string> required = {}) {
 	json::Object schema;
@@ -494,6 +503,108 @@ std::vector<Tool> MakeTools() {
 			)" EXPECTED_REVISION R"(
 		})",
 		{"shapes"}));
+
+	tools.push_back(AppTool(ReadOnly, "track_region",
+		"Follow a part of the picture through the video: a sign, a screen, a piece of clothing. Look at the frame with "
+		"view_frame first to get precise coordinates. The region should be on a single flat surface, contain details, and leave "
+		"out what moves differently. Track the surface behind the text to replace, not only the text. It works backwards too. "
+		"This doesn't change the script: check the result with view_track, then use apply_track. If it isn't done in time, "
+		"it goes on in the background, and get_track waits for it.",
+		R"({
+			"region": )" REGION R"(,
+			"points": {"type": "array", "items": {"type": "number"}, "minItems": 6, "description": "Polygon around the region instead of a rectangle: x1, y1, x2, y2..., in the script's coordinates. For a tilted sign, give its four corners"},
+			"model": {"type": "string", "enum": ["position", "position_scale", "position_rotation", "similarity", "affine", "perspective"], "description": "How it can change. The simplest one which fits is the most stable. similarity is position, scale and rotation, and is the default. affine can also stretch and shear. perspective is for flat surfaces which turn relative to the camera"},
+			"exclude": {"type": "array", "items": {"type": "array", "items": {"type": "number"}, "minItems": 6}, "description": "Polygons to ignore within the region, such as something in front of it in this frame"},
+			)" TRACKING R"(
+		})"));
+
+	tools.push_back(AppTool(ReadOnly, "track_points",
+		"Follow points which don't all move together, such as those of a face, of cloth or of water. Choose corners and other "
+		"details which can be told apart from what is around. With apply_track, drawings and clips bend with the points, "
+		"and text follows them as a whole. For something flat, track_region is more accurate.",
+		R"({
+			"points": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 200, "description": "Coordinates of the points: x1, y1, x2, y2..., in the script's coordinates"},
+			"size": {"type": "number", "minimum": 4, "maximum": 400, "description": "Size of the square to recognize around each point, in the script's coordinates. Small ones follow details better, large ones are safer"},
+			)" TRACKING R"(
+		})",
+		{"points"}));
+
+	tools.push_back(AppTool(ReadOnly, "list_tracks",
+		"List what was tracked, by the user or by you, and how it went.", "{}"));
+
+	tools.push_back(AppTool(ReadOnly, "get_track",
+		"Get where something tracked is in each frame. Waits until it is done. x and y are those of its center, scale is 1 "
+		"and rotation 0 in the frame it was given in. A confidence below 0.75 or a guessed position needs a look with view_track.",
+		R"({
+			"id": {"type": "integer", "description": "ID of the track"},
+			"from_frame": {"type": "integer", "description": "First frame to get"},
+			"to_frame": {"type": "integer", "description": "Last frame to get"},
+			"count": {"type": "integer", "minimum": 0, "maximum": 500, "description": "How many frames to get, evenly spread. 25 by default, 0 to only know how it went"},
+			"corners": {"type": "boolean", "description": "Also get the outline in each frame, as x1, y1, x2, y2... This is always there for affine and perspective"}
+		})",
+		{"id"}));
+
+	tools.push_back(AppTool(ReadOnly, "view_track",
+		"See the outline of something tracked on several frames of the video, to check it. The outline is green where it is "
+		"reliable, yellow where it is less so, and red where it is guessed. Compare how it lies on the picture between frames.",
+		R"({
+			"id": {"type": "integer", "description": "ID of the track"},
+			"frames": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 25, "description": "Frames to see. By default, some spread evenly and the least reliable ones"},
+			"count": {"type": "integer", "minimum": 1, "maximum": 25, "description": "How many frames to see when they aren't given, 9 by default"},
+			"zoom": {"type": "boolean", "description": "Only show what is around it, which is the default. Otherwise, show whole frames"},
+			"show": {"type": "string", "enum": ["video", "all"], "description": "Also show the subtitles with all, to check a line which follows it. Only the video by default"},
+			"outline": {"type": "boolean", "description": "Draw the outline. It is by default"},
+			"max_size": {"type": "integer", "minimum": 256, "maximum": 2048, "description": "Width of the image in pixels, 1568 by default"}
+		})",
+		{"id"}));
+
+	tools.push_back(AppTool(ReadOnly, "correct_track",
+		"Tell where something tracked really is in a frame, when view_track shows that it is off or it was lost. It is followed "
+		"again from there in both directions, up to the other frames where the position was given.",
+		R"({
+			"id": {"type": "integer", "description": "ID of the track"},
+			"frame": {"type": "integer", "description": "Frame to correct"},
+			"points": {"type": "array", "items": {"type": "number"}, "minItems": 2, "description": "Where the points it was given with are in this frame: x1, y1, x2, y2..., in the same order and in the script's coordinates. For a rectangle, these are its corners, clockwise from the top left one"},
+			"move_x": {"type": "number", "description": "Move it right by this much instead, compared to where it is now"},
+			"move_y": {"type": "number", "description": "Move it down by this much"}
+		})",
+		{"id", "frame"}));
+
+	tools.push_back(AppTool(ReadOnly, "smooth_track",
+		"Remove small shakes from a track. Too much of it makes the text lag behind sudden moves. It replaces the previous "
+		"smoothing, and applies to lines when apply_track is used again.",
+		R"({
+			"id": {"type": "integer", "description": "ID of the track"},
+			"frames": {"type": "number", "minimum": 0, "maximum": 100, "description": "About how many frames to average. 0 to use what was measured as it is, 3 to 9 for most cases"}
+		})",
+		{"id", "frames"}));
+
+	tools.push_back(AppTool(Reversible, "apply_track",
+		"Make lines follow something tracked. Position them on the frame it was tracked from first, as they should look there. "
+		"They are replaced with copies of a frame each, or a few with \\move when it goes straight, and are kept as comments. "
+		"Rotation, perspective, scale, borders, clips, fades, animations and karaoke are taken care of. Use it again with the same "
+		"lines after a correction: the previous copies are replaced. Check it with view_track and show set to all.",
+		R"({
+			"id": {"type": "integer", "description": "ID of the track"},
+			"ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "description": "IDs of the lines"},
+			"placed_frame": {"type": "integer", "description": "Frame in which the lines are at the right place. By default, the one it was tracked from"},
+			"model": {"type": "string", "enum": ["position", "similarity", "affine", "perspective"], "description": "What to follow: only its position, or also its scale and rotation, and so on. By default, all of it for a region, and similarity for points"},
+			"scale_borders": {"type": "boolean", "description": "Change the size of borders, shadows and blur with the scale, which is the default"},
+			"move_clip": {"type": "boolean", "description": "Have clips follow too, which is the default. Otherwise they stay where they are"},
+			"bend": {"type": "boolean", "description": "Move each point of drawings, instead of using rotations. This is the default for points"},
+			"use_move": {"type": "boolean", "description": "Use \\move where possible, which is the default. Otherwise each position gets a line"},
+			"tolerance": {"type": "number", "minimum": 0, "maximum": 10, "description": "How far from the track \\move can be, in the script's coordinates. 0.1 by default"},
+			"keep_original": {"type": "boolean", "description": "Keep the lines as comments, which is the default. Otherwise they are deleted"},
+			)" EXPECTED_REVISION R"(
+		})",
+		{"id", "ids"}));
+
+	tools.push_back(AppTool(ReadOnly, "delete_track",
+		"Forget something tracked, or stop tracking it. Lines which follow it stay as they are.",
+		R"({
+			"id": {"type": "integer", "description": "ID of the track"}
+		})",
+		{"id"}));
 
 	tools.push_back(AppTool(Destructive, "open_file",
 		"Open a subtitle, video, audio, timecodes or keyframes file in the window, in place of the current one of this kind. "

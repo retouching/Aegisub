@@ -28,6 +28,8 @@
 #include <optional>
 #include <vector>
 
+class wxString;
+
 namespace mcp {
 class Request;
 
@@ -41,6 +43,14 @@ std::unique_ptr<AssDialogue> MakeLine(agi::Context *c, json::Object const& field
 
 /// Get where to put lines, from the arguments before and after
 std::optional<EntryList<AssDialogue>::iterator> GetPosition(Request const& request);
+
+/// Sort lines as in the script, and drop those given twice
+std::vector<AssDialogue *> InScriptOrder(std::vector<AssDialogue *> lines);
+
+/// Take lines out of the script and commit. The selection and the active line
+/// stay the same as far as possible.
+/// @param type Other changes made at the same time
+void RemoveLines(agi::Context *c, std::vector<AssDialogue *> const& lines, wxString const& description, int type = 0);
 
 /// Get the result of a change, with the lines the caller may want to use next
 json::Object EditResult(agi::Context *c, std::vector<AssDialogue *> const& lines, bool show_ids);

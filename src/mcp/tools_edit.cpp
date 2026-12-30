@@ -134,8 +134,6 @@ json::Object EditResult(agi::Context *c, std::vector<AssDialogue *> const& lines
 	return JsonResult(result);
 }
 
-namespace {
-/// Sort lines as in the script, and drop those given twice
 std::vector<AssDialogue *> InScriptOrder(std::vector<AssDialogue *> lines) {
 	std::ranges::sort(lines, {}, &AssDialogue::Row);
 	auto duplicates = std::ranges::unique(lines);
@@ -143,9 +141,7 @@ std::vector<AssDialogue *> InScriptOrder(std::vector<AssDialogue *> lines) {
 	return lines;
 }
 
-/// Take lines out of the script and commit. The selection and the active line
-/// stay the same as far as possible.
-void RemoveLines(agi::Context *c, std::vector<AssDialogue *> const& lines, wxString const& description, int type = 0) {
+void RemoveLines(agi::Context *c, std::vector<AssDialogue *> const& lines, wxString const& description, int type) {
 	auto active = c->selectionController->GetActiveLine();
 	auto selection = c->selectionController->GetSelectedSet();
 	std::set<AssDialogue *> removed(lines.begin(), lines.end());
@@ -186,6 +182,7 @@ void RemoveLines(agi::Context *c, std::vector<AssDialogue *> const& lines, wxStr
 	c->selectionController->SetSelectionAndActive(std::move(selection), active);
 }
 
+namespace {
 json::Object AddLines(Request& request) {
 	auto c = request.c;
 	auto position = GetPosition(request).value_or(c->ass->Events.end());
