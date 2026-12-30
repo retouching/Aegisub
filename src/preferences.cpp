@@ -49,6 +49,7 @@
 #include <wx/combobox.h>
 #include <wx/dc.h>
 #include <wx/event.h>
+#include <wx/filename.h>
 #include <wx/listctrl.h>
 #include <wx/msgdlg.h>
 #include <wx/srchctrl.h>
@@ -56,6 +57,8 @@
 #include <wx/spinctrl.h>
 #include <wx/statbox.h>
 #include <wx/stattext.h>
+#include <wx/stdpaths.h>
+#include <wx/textctrl.h>
 #include <wx/treebook.h>
 
 namespace {
@@ -412,6 +415,30 @@ void Automation(wxTreebook *book, Preferences *parent) {
 	const wxString ar_arr[4] = { _("No scripts"), _("Subtitle-local scripts"), _("Global autoload scripts"), _("All scripts") };
 	wxArrayString ar_choice(4, ar_arr);
 	p->OptionChoice(general, _("Autoreload on Export"), ar_choice, "Automation/Autoreload Mode");
+
+	p->SetSizerAndFit(p->sizer);
+}
+
+/// AI assistants preferences page
+void Assistants(wxTreebook *book, Preferences *parent) {
+	auto p = new OptionPage(book, parent, _("AI assistants"));
+
+	auto server = p->PageSizer(_("MCP server"));
+	p->OptionAdd(server, _("Let AI assistants on this computer control Aegisub"), "MCP/Enabled");
+	p->CellSkip(server);
+
+	auto connection = new wxStaticBoxSizer(wxVERTICAL, p, _("Connection"));
+	p->sizer->Add(connection, 0, wxEXPAND, 5);
+
+	wxFileName program(wxStandardPaths::Get().GetExecutablePath());
+	program.SetName("aegisub-mcp");
+	auto command = " mcp add aegisub -- \"" + program.GetFullPath() + "\"\n";
+
+	auto box = connection->GetStaticBox();
+	connection->Add(new wxStaticText(box, wxID_ANY, _("Run the command of your assistant once in a terminal:")), 0, wxALL, 5);
+	auto commands = new wxTextCtrl(box, wxID_ANY, "claude" + command + "codex" + command, wxDefaultPosition,
+		p->FromDIP(wxSize(400, 70)), wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
+	connection->Add(commands, 0, wxEXPAND | wxALL, 5);
 
 	p->SetSizerAndFit(p->sizer);
 }
@@ -809,6 +836,7 @@ Preferences::Preferences(wxWindow *parent): wxDialog(parent, -1, _("Preferences"
 	new Interface_Hotkeys(book, this);
 	Backup(book, this);
 	Automation(book, this);
+	Assistants(book, this);
 	Advanced(book, this);
 	Advanced_Audio(book, this);
 	Advanced_Video(book, this);

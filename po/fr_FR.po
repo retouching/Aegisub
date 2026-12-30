@@ -7412,6 +7412,39 @@ msgstr "Audio et vidéo"
 msgid "Audio timing"
 msgstr "Synchronisation audio"
 
+#: src/mcp/server.cpp
+msgid "MCP: connected"
+msgstr "MCP : connecté"
+
+#: src/mcp/server.cpp
+msgid "MCP: ready"
+msgstr "MCP : prêt"
+
+#: src/mcp/server.cpp
+#, c-format
+msgid "Could not start the MCP server: %s"
+msgstr "Impossible de démarrer le serveur MCP : %s"
+
+#: src/preferences.cpp
+msgid "AI assistants"
+msgstr "Assistants IA"
+
+#: src/preferences.cpp
+msgid "MCP server"
+msgstr "Serveur MCP"
+
+#: src/preferences.cpp
+msgid "Let AI assistants on this computer control Aegisub"
+msgstr "Laisser les assistants IA de cet ordinateur contrôler Aegisub"
+
+#: src/preferences.cpp
+msgid "Run the command of your assistant once in a terminal:"
+msgstr "Lancez une fois la commande de votre assistant dans un terminal :"
+
+#: src/preferences.cpp
+msgid "Connection"
+msgstr "Connexion"
+
 #~ msgid "Kanji timing"
 #~ msgstr "Synchronisation kanji"
 
