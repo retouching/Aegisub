@@ -160,15 +160,16 @@ bool Project::DoLoadSubtitles(agi::fs::path const& path, std::string encoding, P
 	return true;
 }
 
-void Project::LoadSubtitles(agi::fs::path path, std::string encoding, bool load_linked) {
+bool Project::LoadSubtitles(agi::fs::path path, std::string encoding, bool load_linked) {
 	ProjectProperties properties;
 	if (!DoLoadSubtitles(path, encoding, properties))
-		return;
+		return false;
 
 	if (load_linked)
 		LoadUnloadFiles(properties);
 	else
 		UpdateRelativePaths();
+	return true;
 }
 
 void Project::SetSubtitlesFilename(agi::fs::path path) {
@@ -316,7 +317,7 @@ void Project::LoadUnloadFiles(ProjectProperties properties) {
 		DoLoadAudio(video, true);
 }
 
-void Project::DoLoadAudio(agi::fs::path const& path, bool quiet) {
+bool Project::DoLoadAudio(agi::fs::path const& path, bool quiet) {
 	if (!progress)
 		progress = new DialogProgress(context->parent);
 
@@ -324,36 +325,40 @@ void Project::DoLoadAudio(agi::fs::path const& path, bool quiet) {
 		try {
 			audio_provider = GetAudioProvider(path, *context->path, progress);
 		}
-		catch (agi::UserCancelException const&) { return; }
+		catch (agi::UserCancelException const&) { return false; }
 		catch (...) {
 			config::mru->Remove("Audio", path);
 			throw;
 		}
 	}
 	catch (agi::fs::FileNotFound const& e) {
-		return ShowError(_("The audio file was not found: ") + to_wx(e.GetMessage()));
+		ShowError(_("The audio file was not found: ") + to_wx(e.GetMessage()));
+		return false;
 	}
 	catch (agi::AudioDataNotFound const& e) {
 		if (quiet) {
 			LOG_D("video/open/audio") << "File " << video_file << " has no audio data: " << e.GetMessage();
-			return;
+			return false;
 		}
-		else
-			return ShowError(_("None of the available audio providers recognised the selected file as containing audio data.\n\nThe following providers were tried:\n") + to_wx(e.GetMessage()));
+		ShowError(_("None of the available audio providers recognised the selected file as containing audio data.\n\nThe following providers were tried:\n") + to_wx(e.GetMessage()));
+		return false;
 	}
 	catch (agi::AudioProviderError const& e) {
-		return ShowError(_("None of the available audio providers have a codec available to handle the selected file.\n\nThe following providers were tried:\n") + to_wx(e.GetMessage()));
+		ShowError(_("None of the available audio providers have a codec available to handle the selected file.\n\nThe following providers were tried:\n") + to_wx(e.GetMessage()));
+		return false;
 	}
 	catch (agi::Exception const& e) {
-		return ShowError(e.GetMessage());
+		ShowError(e.GetMessage());
+		return false;
 	}
 
 	SetPath(audio_file, "?audio", "Audio", path);
 	AnnounceAudioProviderModified(audio_provider.get());
+	return true;
 }
 
-void Project::LoadAudio(agi::fs::path path) {
-	DoLoadAudio(path, false);
+bool Project::LoadAudio(agi::fs::path path) {
+	return DoLoadAudio(path, false);
 }
 
 void Project::CloseAudio() {
@@ -405,9 +410,9 @@ bool Project::DoLoadVideo(agi::fs::path const& path) {
 	return true;
 }
 
-void Project::LoadVideo(agi::fs::path path) {
-	if (path.empty()) return;
-	if (!DoLoadVideo(path)) return;
+bool Project::LoadVideo(agi::fs::path path) {
+	if (path.empty()) return false;
+	if (!DoLoadVideo(path)) return false;
 	if (OPT_GET("Video/Open Audio")->GetBool() && audio_file != video_file && video_provider->HasAudio())
 		DoLoadAudio(video_file, true);
 
@@ -417,6 +422,7 @@ void Project::LoadVideo(agi::fs::path path) {
 	else
 		context->videoController->SetAspectRatio(AspectRatio::Default);
 	context->videoController->JumpToFrame(0);
+	return true;
 }
 
 void Project::CloseVideo() {
@@ -435,9 +441,10 @@ void Project::DoLoadTimecodes(agi::fs::path const& path) {
 	AnnounceTimecodesModified(timecodes);
 }
 
-void Project::LoadTimecodes(agi::fs::path path) {
+bool Project::LoadTimecodes(agi::fs::path path) {
 	try {
 		DoLoadTimecodes(path);
+		return true;
 	}
 	catch (agi::fs::FileSystemError const& e) {
 		ShowError(e.GetMessage());
@@ -447,6 +454,7 @@ void Project::LoadTimecodes(agi::fs::path path) {
 		ShowError(_("Failed to parse timecodes file: ") + to_wx(e.GetMessage()));
 		config::mru->Remove("Timecodes", path);
 	}
+	return false;
 }
 
 void Project::CloseTimecodes() {
@@ -461,9 +469,10 @@ void Project::DoLoadKeyframes(agi::fs::path const& path) {
 	AnnounceKeyframesModified(keyframes);
 }
 
-void Project::LoadKeyframes(agi::fs::path path) {
+bool Project::LoadKeyframes(agi::fs::path path) {
 	try {
 		DoLoadKeyframes(path);
+		return true;
 	}
 	catch (agi::fs::FileSystemError const& e) {
 		ShowError(e.GetMessage());
@@ -477,6 +486,7 @@ void Project::LoadKeyframes(agi::fs::path path) {
 		ShowError(_("Keyframes file in unknown format: ") + to_wx(e.GetMessage()));
 		config::mru->Remove("Keyframes", path);
 	}
+	return false;
 }
 
 void Project::CloseKeyframes() {
