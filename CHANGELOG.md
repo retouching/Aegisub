@@ -2,7 +2,7 @@
 
 This page has what changes for people who use Aegisub - Sakiko Edition. What the regular Aegisub changed before is on [its website](https://aegisub.org/changelog/3.5.1/).
 
-## 3.5.1
+## 3.5.1 (2026-12-31)
 
 <p align="center"><img src="docs/images/3.5.1/version.svg" width="830" alt="A stage with a red curtain and a violet moon, where the digits of 3.5.1 hang from threads."></p>
 

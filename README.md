@@ -10,7 +10,15 @@
 <p align="center">Claude and GPT can work in this edition of the subtitle editor. They see the video, follow signs, draw, edit and time lines, in the window you have open.<br>It runs on Windows and Linux, and still does all that Aegisub does without them.</p>
 
 <!-- download -->
-<p align="center">The first version isn't out yet. Its downloads for Windows and Linux will be here.<br>Until then, you can <a href="docs/development/building.md">build it</a>.</p>
+<p align="center">
+  <a href="https://github.com/retouching/Aegisub/releases/download/v3.5.1/Aegisub.Sakiko.Edition.v3.5.1.Win.x86_64.exe"><img src="docs/images/download-windows.svg" height="48" alt="Download the installer for Windows"></a>
+  <a href="https://github.com/retouching/Aegisub/releases/download/v3.5.1/Aegisub.Sakiko.Edition.v3.5.1.Win.x86_64.zip"><img src="docs/images/download-portable.svg" height="48" alt="Download the portable version for Windows"></a>
+  <br>
+  <a href="https://github.com/retouching/Aegisub/releases/download/v3.5.1/Aegisub.Sakiko.Edition.v3.5.1.Linux.x86_64.rpm"><img src="docs/images/download-fedora.svg" height="48" alt="Download the package for Fedora"></a>
+  <a href="https://github.com/retouching/Aegisub/releases/download/v3.5.1/Aegisub.Sakiko.Edition.v3.5.1.Linux.x86_64.deb"><img src="docs/images/download-debian.svg" height="48" alt="Download the package for Debian and Ubuntu"></a>
+</p>
+
+<p align="center">On Windows, the first file installs Aegisub and the second one runs from its folder.<br>See <a href="docs/guide.md">how to install it</a> and <a href="CHANGELOG.md">what is new</a> in this version.</p>
 <!-- /download -->
 
 ## Connect an assistant
